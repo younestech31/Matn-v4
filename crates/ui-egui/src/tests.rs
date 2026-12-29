@@ -3053,6 +3053,67 @@ fn web_exports_are_named_after_the_document() {
     assert!(a.session.dirty, "an export is a copy");
 }
 
+/// The body's first document-property field, with the result it stored.
+fn document_property_field(a: &WordApp) -> Option<(String, String)> {
+    a.session.doc.body.iter().filter_map(|b| b.as_para()).find_map(|p| {
+        p.objects.iter().find_map(|o| match o {
+            wordcraft_doc::InlineObject::Field { instr, result, .. } if instr.trim_start().to_ascii_uppercase().starts_with("DOCPROPERTY") => {
+                Some((instr.clone(), result.clone()))
+            }
+            _ => None,
+        })
+    })
+}
+
+/// A document whose custom property `office_name` reads `value`, with a field that shows it.
+fn app_with_document_property(value: &str) -> WordApp {
+    let mut a = app_over(Session::new(wordcraft_doc::Document::from_text("المكتب: ")), Arc::new(ScriptedFiles::new()));
+    a.run("file.properties", json!({"custom": {"office_name": value}})).unwrap();
+    a.run("insert.field", json!({"instr": "DOCPROPERTY \"office_name\"", "result": value})).unwrap();
+    a
+}
+
+/// File › Options › Display › Update fields before printing covers PDF export: the engine's output
+/// path refreshes the fields Word fills in for output (SEQ, REF, STYLEREF) but not the
+/// document-information ones, so a contract whose custom property changed would otherwise export
+/// the value stored when the field was inserted. Nothing here presses F9.
+#[test]
+fn exporting_a_pdf_updates_document_property_fields() {
+    let mut a = app_with_document_property("المكتب القديم");
+    a.run("file.properties", json!({"custom": {"office_name": "المكتب الجديد"}})).unwrap();
+    assert_eq!(document_property_field(&a).map(|(_, result)| result), Some("المكتب القديم".into()), "no command has updated the field yet");
+    let path = std::env::temp_dir().join(format!("matn-export-fields-{}.pdf", std::process::id()));
+    a.run("file.exportPdf", json!({"path": path.to_string_lossy()})).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        document_property_field(&a).map(|(_, result)| result),
+        Some("المكتب الجديد".into()),
+        "the exported PDF shows the property's current value"
+    );
+    assert_eq!(
+        document_property_field(&a).map(|(instr, _)| instr),
+        Some("DOCPROPERTY \"office_name\"".into()),
+        "the field keeps its instruction, so later updates keep working"
+    );
+}
+
+/// The option is the switch that decides it: turned off, exporting leaves the stored result alone,
+/// as an engine-only export does.
+#[test]
+fn exporting_with_the_option_off_keeps_the_stored_field_result() {
+    let mut a = app_with_document_property("المكتب القديم");
+    a.ui.update_fields_before_print = false;
+    a.run("file.properties", json!({"custom": {"office_name": "المكتب الجديد"}})).unwrap();
+    let path = std::env::temp_dir().join(format!("matn-export-stale-{}.pdf", std::process::id()));
+    a.run("file.exportPdf", json!({"path": path.to_string_lossy()})).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        document_property_field(&a).map(|(_, result)| result),
+        Some("المكتب القديم".into()),
+        "with the option off only an explicit F9 updates the field"
+    );
+}
+
 /// Save As in a format that doesn't keep everything (File › Export to PDF or Markdown) is a
 /// copy: the host page isn't told the document is now that file.
 #[test]

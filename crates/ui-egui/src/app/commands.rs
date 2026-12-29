@@ -40,6 +40,22 @@ impl WordApp {
         command_enabled(self, id)
     }
 
+    /// File › Options › Display › "Update fields before printing", which covers PDF export too.
+    ///
+    /// The engine's output path refreshes the fields Word fills in for output (SEQ, REF,
+    /// STYLEREF) but not the document-information ones, `DOCPROPERTY` among them, so a contract
+    /// whose custom property changed would export the value stored when the field was inserted
+    /// unless the user pressed F9. Printing already honours the option where it builds its PDF
+    /// (`printing.rs`); the engine's `output_fields` is left alone.
+    fn update_fields_before_export(&mut self, id: &str) {
+        if id != "file.exportPdf" || !self.ui.update_fields_before_print {
+            return;
+        }
+        if let Err(error) = self.session.run("references.updateFields", &json!({"all": true})) {
+            log::warn!("updating fields before exporting: {error}");
+        }
+    }
+
     /// Run a command the user asked for (ribbon, shortcut, Backstage, file drop). New, Open,
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
@@ -53,6 +69,8 @@ impl WordApp {
             self.clear_command_targets(id);
             return Ok(json!({"quit": self.quit()}));
         }
+        // Update fields before a PDF export, when File › Options › Display asks for it.
+        self.update_fields_before_export(id);
         // Undo and Redo act on whole steps: a SmartArt typing run still open is folded into its one step first,
         // or Undo would take back only the last keystroke of it.
         if matches!(id, "edit.undo" | "edit.undoTo" | "edit.redo") {

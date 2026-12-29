@@ -155,7 +155,11 @@ pub struct Prefs {
     pub start_screen: bool,
     /// File › Options › Display: print the page colour (off, as in Word).
     pub print_backgrounds: bool,
-    /// File › Options › Display: update fields (dates, page numbers, SEQ…) before printing.
+    /// File › Options › Display: update fields (dates, page numbers, SEQ…) before printing, and
+    /// before a PDF export (which the engine's output path does not refresh for the
+    /// document-information fields, `DOCPROPERTY` among them). On by default: a contract whose
+    /// custom property changed would otherwise print or export the value stored when the field
+    /// was inserted.
     pub update_fields_before_print: bool,
     /// The custom dictionary (File › Options › Proofing, Add to Dictionary), kept between runs.
     pub dictionary: Vec<String>,
@@ -252,7 +256,7 @@ impl Default for Prefs {
             alignment_guides: true,
             start_screen: true,
             print_backgrounds: false,
-            update_fields_before_print: false,
+            update_fields_before_print: true,
             dictionary: Vec::new(),
             display_server: DisplayServer::Auto,
             status_count: StatusCount::default(),
