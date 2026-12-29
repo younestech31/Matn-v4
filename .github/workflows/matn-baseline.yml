@@ -1,0 +1,161 @@
+name: Matn baseline (Windows)
+
+# المرحلة 0 من برومبت «مَتْن»: بناء واختبار خط الأساس على ويندوز فقط.
+# لا يستعمل هذا الملف أي Action خارجي غير actions/checkout وactions/cache الرسميين،
+# ولا يعتمد على storytold/craft-common-actions، كي يعمل في نسخة (fork) مستقلة.
+#
+# ما يقيسه ويحفظه:
+#   - زمن البناء (cargo build --release -p wordcraft)
+#   - حجم الملف التنفيذي
+#   - عدد الحزم في Cargo.lock
+#   - زمن تجميع وتشغيل الاختبارات (cargo test --workspace)
+#   - cargo xtask layers
+# ويُخرج الجدول في ملخّص التشغيل (Step summary) وفي artefact باسم matn-baseline.
+
+on:
+  push:
+    branches:
+      - 'arena/**'
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: matn-baseline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  baseline:
+    runs-on: windows-latest
+    timeout-minutes: 330
+
+    env:
+      CARGO_TERM_COLOR: always
+      # CI يُشغّل التدقيق الكامل: قواميس craft-i18n مطلوبة لاختبارات التدقيق الإملائي.
+      CRAFT_I18N_REQUIRED: '1'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Toolchain versions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustc -V
+          cargo -V
+          rustup show active-toolchain
+
+      - name: Enforce Rust 1.95 or newer (MSRV)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (rustc -V) -replace '^rustc\s+([0-9]+\.[0-9]+\.[0-9]+).*$', '$1'
+          $need = [version]'1.95.0'
+          $have = [version]$v
+          Write-Host "rustc $have (needs >= $need)"
+          if ($have -lt $need) {
+            Write-Error "The runner's stable Rust is $have; this workspace needs $need. Install a newer toolchain (e.g. rustup toolchain install stable) before relying on this run."
+            exit 1
+          }
+
+      - name: Check out craft-i18n at the pinned commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rev = (Get-Content craft-i18n.rev -Raw).Trim()
+          $dir = Join-Path $env:RUNNER_TEMP 'craft-i18n'
+          git clone --filter=blob:none --no-checkout https://github.com/storytold/craft-i18n $dir
+          git -C $dir checkout $rev
+          "CRAFT_I18N_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "craft-i18n at $rev -> $dir"
+
+      - name: Cache cargo and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-matn-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-matn-
+
+      # مدخلات البناء الاختيارية: craft-fonts يُتجاهَل عمدًا (الخطوط الثابتة داخل assets/fonts).
+      - name: Build release binary (timed)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          cargo build --release -p wordcraft
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sw.Stop()
+          $exe = Get-Item 'target/release/wordcraft.exe'
+          $pkgs = (Select-String -Path Cargo.lock -Pattern '^\[\[package\]\]').Count
+          $ms = [math]::Round($sw.Elapsed.TotalMinutes, 2)
+          $mb = [math]::Round($exe.Length / 1MB, 2)
+          $metrics = [ordered]@{
+            rustc              = (rustc -V)
+            build_minutes      = $ms
+            exe_bytes          = $exe.Length
+            exe_mb             = $mb
+            cargo_lock_packages = $pkgs
+            commit             = $env:GITHUB_SHA
+            runner             = $env:ImageOS
+          }
+          $metrics | ConvertTo-Json | Set-Content -Path matn-baseline-build.json -Encoding utf8
+          @"
+          ### خط الأساس — البناء
+
+          | مقياس | القيمة |
+          |---|---|
+          | زمن البناء (دقيقة) | $ms |
+          | حجم wordcraft.exe | $mb MB ($($exe.Length) بايت) |
+          | حزم Cargo.lock | $pkgs |
+          | rustc | $(rustc -V) |
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Tests (timed)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          cargo test --workspace --no-fail-fast 2>&1 | Tee-Object -FilePath tests.log
+          $code = $LASTEXITCODE
+          $sw.Stop()
+          $ms = [math]::Round($sw.Elapsed.TotalMinutes, 2)
+          $passed = (Select-String -Path tests.log -Pattern '^test result: ok\.').Count
+          $failed = (Select-String -Path tests.log -Pattern '^test result: FAILED\.').Count
+          @{ test_minutes = $ms; binaries_ok = $passed; binaries_failed = $failed } | ConvertTo-Json | Set-Content -Path matn-baseline-tests.json -Encoding utf8
+          @"
+          ### خط الأساس — الاختبارات
+
+          | مقياس | القيمة |
+          |---|---|
+          | زمن الاختبارات (دقيقة) | $ms |
+          | ثنائيات اختبار ناجحة | $passed |
+          | ثنائيات فاشلة | $failed |
+          | الخروج | $code |
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          exit $code
+
+      - name: Layer rules
+        shell: pwsh
+        run: |
+          cargo xtask layers
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload baseline metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: matn-baseline
+          path: |
+            matn-baseline-*.json
+            tests.log
+          if-no-files-found: warn
+          retention-days: 30
