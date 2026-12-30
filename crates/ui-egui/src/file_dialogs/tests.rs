@@ -1765,3 +1765,93 @@ fn print_to_pdf_never_prints_a_different_document_after_a_switch() {
     assert_eq!(std::fs::read(&path).unwrap(), b"keep");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The stored result of the document's first `DOCPROPERTY` field, with its instruction.
+fn document_property(a: &WordApp) -> Option<(String, String)> {
+    a.session.doc.body.iter().filter_map(|b| b.as_para()).find_map(|p| {
+        p.objects.iter().find_map(|o| match o {
+            wordcraft_doc::InlineObject::Field { instr, result, .. } if instr.trim_start().to_ascii_uppercase().starts_with("DOCPROPERTY") => {
+                Some((instr.clone(), result.clone()))
+            }
+            _ => None,
+        })
+    })
+}
+
+/// Gives `a`'s document a custom property `office_name` and a field that shows it.
+fn with_office_name(a: &mut WordApp, value: &str) {
+    a.run("file.properties", json!({"custom": {"office_name": value}})).unwrap();
+    a.run("insert.field", json!({"instr": "DOCPROPERTY \"office_name\"", "result": value})).unwrap();
+}
+
+/// File › Export › PDF — the Print page's button and the command search — picks a name and writes
+/// through `file.saveAs`, not `file.exportPdf`, and the engine's output path refreshes the fields
+/// Word fills in for output (SEQ, REF, STYLEREF) but not the document-information ones. With File ›
+/// Options › Display's option on, the export updates them first, so a contract never ships the
+/// value stored when the field was inserted. Nothing here presses F9.
+#[test]
+fn exporting_a_pdf_from_the_dialog_updates_document_property_fields() {
+    let (mut a, files) = async_app();
+    with_office_name(&mut a, "المكتب القديم");
+    a.run("file.properties", json!({"custom": {"office_name": "المكتب الجديد"}})).unwrap();
+    assert_eq!(document_property(&a).as_ref().map(|(_, result)| result.as_str()), Some("المكتب القديم"), "no command has updated the field yet");
+    let dir = scratch("export-fields");
+    let path = dir.join("contract.pdf");
+    a.export_dialog("pdf");
+    answer(&files, Some(&path.to_string_lossy()));
+    let r = a.poll_file_dialog().unwrap().unwrap();
+    assert!(
+        std::fs::read(&path).is_ok_and(|bytes| bytes.starts_with(b"%PDF")),
+        "the export wrote a PDF at the picked path: {r}"
+    );
+    assert_eq!(
+        document_property(&a).as_ref().map(|(_, result)| result.as_str()),
+        Some("المكتب الجديد"),
+        "the exported PDF shows the property's current value"
+    );
+    assert_eq!(
+        document_property(&a).as_ref().map(|(instr, _)| instr.as_str()),
+        Some("DOCPROPERTY \"office_name\""),
+        "the field keeps its instruction, so later updates keep working"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The option is the switch: turned off, the same dialog export leaves the stored result alone, as
+/// an engine-only export does.
+#[test]
+fn exporting_a_pdf_from_the_dialog_with_the_option_off_keeps_the_stored_result() {
+    let (mut a, files) = async_app();
+    with_office_name(&mut a, "المكتب القديم");
+    a.ui.update_fields_before_print = false;
+    a.run("file.properties", json!({"custom": {"office_name": "المكتب الجديد"}})).unwrap();
+    let dir = scratch("export-stale");
+    let path = dir.join("contract.pdf");
+    a.export_dialog("pdf");
+    answer(&files, Some(&path.to_string_lossy()));
+    a.poll_file_dialog().unwrap().unwrap();
+    assert_eq!(
+        document_property(&a).as_ref().map(|(_, result)| result.as_str()),
+        Some("المكتب القديم"),
+        "with the option off only an explicit F9 updates the field"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A Save As that names a PDF is the same route: the name typed in the dialog decides, not the
+/// command, because File › Export › PDF reaches the engine as `file.saveAs`.
+#[test]
+fn a_save_as_naming_a_pdf_updates_document_property_fields() {
+    let mut a = app_over(&Arc::new(ScriptedFiles::new()), wordcraft_doc::Document::new());
+    with_office_name(&mut a, "المكتب القديم");
+    a.run("file.properties", json!({"custom": {"office_name": "المكتب الجديد"}})).unwrap();
+    let dir = scratch("save-as-pdf");
+    let path = dir.join("contract.pdf");
+    a.run("file.saveAs", json!({"path": path.to_string_lossy().to_string(), "copy": true})).unwrap();
+    assert_eq!(
+        document_property(&a).as_ref().map(|(_, result)| result.as_str()),
+        Some("المكتب الجديد"),
+        "saving a copy as a PDF updates the fields the PDF would show"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

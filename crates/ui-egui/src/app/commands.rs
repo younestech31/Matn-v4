@@ -13,6 +13,24 @@ use crate::{colors, paste_picture};
 /// The document's own save stamps: zoom, last-modified-by, created, modified and revision.
 type SaveStamps = (Option<wordcraft_doc::Zoom>, String, String, String, u32);
 
+/// Whether this command writes a PDF to `params`' path.
+///
+/// Three routes reach a PDF and only one of them is `file.exportPdf`: File › Export › PDF and the
+/// Print page's button both go through [`WordApp::export_dialog`], which ends in `file.saveAs`
+/// with the picked `.pdf` name, and Print to PDF is `file.printPdf`.
+pub(crate) fn writes_a_pdf(id: &str, params: &Value) -> bool {
+    match id {
+        "file.exportPdf" | "file.printPdf" => true,
+        // Save and Save As write a PDF when the name says so (a name typed in the dialog, or the
+        // one `export_dialog` picked).
+        "file.save" | "file.saveAs" => params
+            .get("path")
+            .and_then(Value::as_str)
+            .is_some_and(|path| path.as_bytes().last_chunk::<4>().is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".pdf"))),
+        _ => false,
+    }
+}
+
 impl WordApp {
     /// Runs a command from a pointer gesture without automatically scrolling to the caret.
     /// Table and ruler gestures and picture or shape selection use this when the pointer
@@ -47,8 +65,8 @@ impl WordApp {
     /// whose custom property changed would export the value stored when the field was inserted
     /// unless the user pressed F9. Printing already honours the option where it builds its PDF
     /// (`printing.rs`); the engine's `output_fields` is left alone.
-    fn update_fields_before_export(&mut self, id: &str) {
-        if id != "file.exportPdf" || !self.ui.update_fields_before_print {
+    fn update_fields_before_export(&mut self, id: &str, params: &Value) {
+        if !self.ui.update_fields_before_print || !writes_a_pdf(id, params) {
             return;
         }
         if let Err(error) = self.session.run("references.updateFields", &json!({"all": true})) {
@@ -70,7 +88,7 @@ impl WordApp {
             return Ok(json!({"quit": self.quit()}));
         }
         // Update fields before a PDF export, when File › Options › Display asks for it.
-        self.update_fields_before_export(id);
+        self.update_fields_before_export(id, &params);
         // Undo and Redo act on whole steps: a SmartArt typing run still open is folded into its one step first,
         // or Undo would take back only the last keystroke of it.
         if matches!(id, "edit.undo" | "edit.undoTo" | "edit.redo") {
@@ -1737,4 +1755,32 @@ pub(crate) fn discards_document(id: &str, params: &Value) -> bool {
         || (id == "ui.backstage"
             && params.get("page").and_then(Value::as_str) == Some("close")
             && params.get("value").and_then(Value::as_bool) != Some(false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The routes that write a PDF. File › Export › PDF and the Print page's button are not
+    /// `file.exportPdf`: both pick a name and end in `file.saveAs`, so the option that updates
+    /// fields before output has to recognise a `.pdf` name too.
+    #[test]
+    fn every_route_that_writes_a_pdf_is_recognised() {
+        for (id, params) in [
+            ("file.exportPdf", json!({"path": "contract.pdf"})),
+            ("file.printPdf", json!({"path": "contract.pdf"})),
+            ("file.saveAs", json!({"path": "contract.PDF", "copy": true})),
+            ("file.save", json!({"path": "contract.pdf"})),
+        ] {
+            assert!(writes_a_pdf(id, &params), "{id} writes a PDF");
+        }
+        for (id, params) in [
+            ("file.saveAs", json!({"path": "contract.docx", "copy": true})),
+            ("file.save", json!({})),
+            ("file.saveTemplate", json!({"path": "contract.dotx"})),
+            ("file.exportPng", json!({"path": "page.png"})),
+        ] {
+            assert!(!writes_a_pdf(id, &params), "{id} writes no PDF");
+        }
+    }
 }
