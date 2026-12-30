@@ -121,7 +121,15 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) -> RibbonOutput<String> {
     // Format) may be stored while the selection moved away, and a tab may have been hidden.
     let user_tabs = app.session.ribbon.tabs().into_owned();
     let mut names: Vec<(String, bool)> = vec![("File".to_string(), false)];
-    names.extend(user_tabs.iter().filter(|e| !e.hidden).map(|e| (e.name.clone(), e.custom)));
+    // Tabs this build hides (`HIDDEN_TABS`): still known to the layout, the customization list and
+    // every command behind them, but not drawn — so `resolve_tab` moves the active tab off them.
+    names.extend(
+        user_tabs
+            .iter()
+            .filter(|e| !e.hidden)
+            .filter(|e| e.custom || !wordcraft_engine::ribbon::HIDDEN_TABS.contains(&e.name.as_str()))
+            .map(|e| (e.name.clone(), e.custom)),
+    );
     for ct in contextual_tabs(&app.session) {
         if ct == "Outlining" {
             names.insert(1.min(names.len()), (ct.to_string(), false));

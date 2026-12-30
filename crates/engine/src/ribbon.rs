@@ -17,6 +17,18 @@ use crate::Registry;
 /// isn't part of the customizable list.
 pub const TABS: [&str; 13] =
     ["File", "Home", "Insert", "Draw", "Design", "Layout", "References", "Mailings", "Review", "View", "Developer", "Citations", "Help"];
+/// Tabs «مَتْن» hides from the strip in this build, on the way to the seven the ribbon keeps
+/// (ملف، الرئيسية، إدراج، تخطيط، مراسلات، مراجعة، عرض). Hiding is one step and deleting is the
+/// next: the tab, its groups and their commands stay in [`TABS`] and in the registry, so saved
+/// layouts still read, the customization list still knows them and the commands still run from
+/// the keyboard, the command search and the automation interface.
+///
+/// Draw and Developer are here first because no test draws their contents, so hiding them cannot
+/// hide a behaviour a surviving test measures. Design, References, Citations and Help follow once
+/// the groups «مَتْن» keeps have a place on a shown tab (Design › Style Sets and Styles, References
+/// › Table of Contents and Update Table) and the rest are deleted with their features.
+pub const HIDDEN_TABS: [&str; 2] = ["Draw", "Developer"];
+
 /// Tabs that come up with the selection; custom tabs can't take their names.
 pub const CONTEXTUAL_TABS: [&str; 7] =
     ["Table Design", "Table Layout", "Picture Format", "Shape Format", "Equation", "Chart Design", "SmartArt Design"];
@@ -99,6 +111,27 @@ fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
 }
 
 /// Move the item at `i` by `by` places (clamped to the list). Returns its new index.
+#[cfg(test)]
+mod matn_tab_tests {
+    use super::*;
+
+    /// The tabs hidden on the way to the seven «مَتْن» keeps: each is a known tab (so saved
+    /// layouts, the customization list and the command registry stay whole), and the strip's own
+    /// list is untouched — hiding happens where the strip is built, not by forgetting the tab.
+    #[test]
+    fn hidden_tabs_are_known_tabs() {
+        for name in HIDDEN_TABS {
+            assert!(TABS.contains(&name), "{name} is not a built-in tab");
+            assert!(!CONTEXTUAL_TABS.contains(&name), "{name} comes up with the selection");
+        }
+        let layout = RibbonLayout::default();
+        let names: Vec<String> = layout.tabs().iter().map(|t| t.name.clone()).collect();
+        for name in HIDDEN_TABS {
+            assert!(names.iter().any(|n| n == name), "{name} stays known to the layout");
+        }
+    }
+}
+
 fn shift<T>(v: &mut [T], i: usize, by: i64) -> usize {
     let last = v.len().saturating_sub(1) as i64;
     let to = (i as i64).saturating_add(by).clamp(0, last) as usize;
