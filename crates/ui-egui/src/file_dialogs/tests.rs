@@ -1855,3 +1855,42 @@ fn a_save_as_naming_a_pdf_updates_document_property_fields() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A document that refuses to update its fields must not produce a PDF: protection makes
+/// `references.updateFields` fail, and an export that only logged that would hand the user a
+/// contract showing the values stored when each field was inserted. The export stops, says so,
+/// and writes nothing; clearing the option is the way out, and then the copy is written.
+#[test]
+fn a_pdf_export_stops_when_the_document_refuses_to_update_its_fields() {
+    let (mut a, files) = async_app();
+    with_office_name(&mut a, "المكتب القديم");
+    a.run("file.properties", json!({"custom": {"office_name": "المكتب الجديد"}})).unwrap();
+    a.run("review.restrict", json!({"mode": "readOnly"})).unwrap();
+    let dir = scratch("export-refused");
+    let path = dir.join("contract.pdf");
+    a.export_dialog("pdf");
+    answer(&files, Some(&path.to_string_lossy()));
+    let error = a
+        .poll_file_dialog()
+        .expect("the dialog was answered")
+        .expect_err("the export is refused rather than written with stale values");
+    assert!(error.contains("fields could not be updated"), "{error}");
+    assert!(!path.exists(), "nothing is written when the document refuses the update");
+    assert!(
+        a.status.as_ref().is_some_and(|status| status.text.contains("fields could not be updated")),
+        "the refusal is on the status line: {:?}",
+        a.status.as_ref().map(|status| status.text.clone())
+    );
+    assert_eq!(
+        document_property(&a).as_ref().map(|(_, result)| result.as_str()),
+        Some("المكتب القديم"),
+        "the document is untouched, so the stored value is still what the field shows"
+    );
+    // The way out named in the message: the option off exports the values as they stand.
+    a.ui.update_fields_before_print = false;
+    a.export_dialog("pdf");
+    answer(&files, Some(&path.to_string_lossy()));
+    a.poll_file_dialog().expect("answered").expect("with the option off nothing refuses the export");
+    assert!(std::fs::read(&path).is_ok_and(|bytes| bytes.starts_with(b"%PDF")), "the copy is written");
+    let _ = std::fs::remove_dir_all(&dir);
+}

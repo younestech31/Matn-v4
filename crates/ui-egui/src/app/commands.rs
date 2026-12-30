@@ -65,12 +65,23 @@ impl WordApp {
     /// whose custom property changed would export the value stored when the field was inserted
     /// unless the user pressed F9. Printing already honours the option where it builds its PDF
     /// (`printing.rs`); the engine's `output_fields` is left alone.
-    fn update_fields_before_export(&mut self, id: &str, params: &Value) {
+    /// Fails when the document refuses the update (protection, for one): the caller must then not
+    /// write a PDF at all. A warning in the log would leave the user with a file that shows the
+    /// values stored when each field was inserted, and nothing on screen saying so.
+    fn update_fields_before_export(&mut self, id: &str, params: &Value) -> Result<(), String> {
         if !self.ui.update_fields_before_print || !writes_a_pdf(id, params) {
-            return;
+            return Ok(());
         }
-        if let Err(error) = self.session.run("references.updateFields", &json!({"all": true})) {
-            log::warn!("updating fields before exporting: {error}");
+        match self.session.run("references.updateFields", &json!({"all": true})) {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                let message = format!(
+                    "The fields could not be updated, so nothing was written ({error}). Stop Protection, or clear \
+                     File › Options › Display › “Update fields before printing”, and export again."
+                );
+                self.status(message.clone());
+                Err(message)
+            }
         }
     }
 
@@ -87,8 +98,11 @@ impl WordApp {
             self.clear_command_targets(id);
             return Ok(json!({"quit": self.quit()}));
         }
-        // Update fields before a PDF export, when File › Options › Display asks for it.
-        self.update_fields_before_export(id, &params);
+        // Update fields before a PDF export, when File › Options › Display asks for it. A document
+        // that refuses the update must not be exported: the PDF would show stale values silently.
+        if let Err(error) = self.update_fields_before_export(id, &params) {
+            return Err(error);
+        }
         // Undo and Redo act on whole steps: a SmartArt typing run still open is folded into its one step first,
         // or Undo would take back only the last keystroke of it.
         if matches!(id, "edit.undo" | "edit.undoTo" | "edit.redo") {
