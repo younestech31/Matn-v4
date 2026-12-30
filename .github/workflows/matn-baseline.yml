@@ -153,6 +153,35 @@ jobs:
           | rustc | $(rustc -V) |
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
+      # ما يشغل حجم الملف: مقاسات أقسام PE (لا حاجة لأداة خارجية). كل قسم → notice، ويُقرأ من
+      # api.github.com مثل بقية القياسات. لا يفشل أبدًا: غياب النوع أو الملف يصير تحذيرًا.
+      - name: Report what is inside the executable
+        if: always()
+        shell: pwsh
+        run: |
+          $exe = 'target/release/wordcraft.exe'
+          if (-not (Test-Path $exe)) { Write-Host '::warning title=matn-size::the executable is missing'; exit 0 }
+          try {
+            $fs = [System.IO.File]::OpenRead((Resolve-Path $exe))
+            $pe = [System.Reflection.PortableExecutable.PEReader]::new($fs)
+            $rows = $pe.PEHeaders.SectionHeaders | ForEach-Object {
+              [pscustomobject]@{ Name = $_.Name; RawMB = [math]::Round($_.SizeOfRawData / 1MB, 2); RawBytes = $_.SizeOfRawData }
+            }
+            $pe.Dispose(); $fs.Dispose()
+            foreach ($r in $rows) {
+              Write-Host "::notice title=matn-exe-section::$($r.Name) raw=$($r.RawMB) MB ($($r.RawBytes) bytes)"
+            }
+            $total = ($rows | Measure-Object -Property RawBytes -Sum).Sum
+            Write-Host "::notice title=matn-exe-sections::count=$($rows.Count) total_raw_mb=$([math]::Round($total / 1MB, 2)) exe_mb=$([math]::Round((Get-Item $exe).Length / 1MB, 2))"
+          } catch {
+            Write-Host "::warning title=matn-size::PE sections could not be read: $_"
+          }
+          if (Test-Path 'target/release/wordcraft.pdb') {
+            $pdb = [math]::Round((Get-Item 'target/release/wordcraft.pdb').Length / 1MB, 2)
+            Write-Host "::notice title=matn-exe-pdb::size=$pdb MB (separate file, not shipped)"
+          }
+          exit 0
+
       - name: Tests (timed)
         id: tests
         # حدّ زمني للخطوة لا للمهمة: لو تعلّق اختبار، تفشل الخطوة في وقت معروف وتبقى الخطوة
