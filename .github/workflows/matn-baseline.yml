@@ -4,13 +4,13 @@ name: Matn baseline (Windows)
 # لا يستعمل هذا الملف أي Action خارجي غير actions/checkout وactions/cache الرسميين،
 # ولا يعتمد على storytold/craft-common-actions، كي يعمل في نسخة (fork) مستقلة.
 #
-# ما يقيسه ويحفظه:
-#   - زمن البناء (cargo build --release -p wordcraft)
-#   - حجم الملف التنفيذي
-#   - عدد الحزم في Cargo.lock
-#   - زمن تجميع وتشغيل الاختبارات (cargo test --workspace)
-#   - cargo xtask layers
-# ويُخرج الجدول في ملخّص التشغيل (Step summary) وفي artefact باسم matn-baseline.
+# يقيس ويحفظ: زمن البناء، حجم wordcraft.exe، عدد حزم Cargo.lock، زمن الاختبارات.
+# ويرفع أسماء الاختبارات الفاشلة في **annotations** على الـcheck run، لأن الـartifacts
+# وسجلات المهام تُخدَّم من نطاق blob خارج نطاق خروج بعض البيئات، وannotations تُقرأ من
+# api.github.com مباشرة:
+#
+#     gh api repos/<owner>/<repo>/commits/<sha>/check-runs --jq '.check_runs[].id'
+#     gh api repos/<owner>/<repo>/check-runs/<id>/annotations --jq '.annotations[].message'
 
 on:
   push:
@@ -33,7 +33,6 @@ jobs:
 
     env:
       CARGO_TERM_COLOR: always
-      # CI يُشغّل التدقيق الكامل: قواميس craft-i18n مطلوبة لاختبارات التدقيق الإملائي.
       CRAFT_I18N_REQUIRED: '1'
 
     steps:
@@ -59,7 +58,7 @@ jobs:
           $have = [version]$v
           Write-Host "rustc $have (needs >= $need)"
           if ($have -lt $need) {
-            Write-Error "The runner's stable Rust is $have; this workspace needs $need. Install a newer toolchain (e.g. rustup toolchain install stable) before relying on this run."
+            Write-Error "The runner's stable Rust is $have; this workspace needs $need."
             exit 1
           }
 
@@ -74,8 +73,11 @@ jobs:
           "CRAFT_I18N_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "craft-i18n at $rev -> $dir"
 
-      - name: Cache cargo and target
-        uses: actions/cache@v4
+      # restore/save منفصلان: actions/cache@v4 لا يحفظ الذاكرة إذا فشلت المهمة، فكل محاولة
+      # كانت تبدأ من الصفر. save مع if: always() يحفظ ما بُني حتى لو فشلت الاختبارات.
+      - name: Restore cargo and target cache
+        id: cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -85,7 +87,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-matn-
 
-      # مدخلات البناء الاختيارية: craft-fonts يُتجاهَل عمدًا (الخطوط الثابتة داخل assets/fonts).
       - name: Build release binary (timed)
         shell: pwsh
         run: |
@@ -98,16 +99,10 @@ jobs:
           $pkgs = (Select-String -Path Cargo.lock -Pattern '^\[\[package\]\]').Count
           $ms = [math]::Round($sw.Elapsed.TotalMinutes, 2)
           $mb = [math]::Round($exe.Length / 1MB, 2)
-          $metrics = [ordered]@{
-            rustc              = (rustc -V)
-            build_minutes      = $ms
-            exe_bytes          = $exe.Length
-            exe_mb             = $mb
-            cargo_lock_packages = $pkgs
-            commit             = $env:GITHUB_SHA
-            runner             = $env:ImageOS
-          }
-          $metrics | ConvertTo-Json | Set-Content -Path matn-baseline-build.json -Encoding utf8
+          [ordered]@{
+            rustc = (rustc -V); build_minutes = $ms; exe_bytes = $exe.Length; exe_mb = $mb
+            cargo_lock_packages = $pkgs; commit = $env:GITHUB_SHA; runner = $env:ImageOS
+          } | ConvertTo-Json | Set-Content -Path matn-baseline-build.json -Encoding utf8
           @"
           ### خط الأساس — البناء
 
@@ -120,6 +115,7 @@ jobs:
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Tests (timed)
+        id: tests
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
@@ -128,22 +124,54 @@ jobs:
           $code = $LASTEXITCODE
           $sw.Stop()
           $ms = [math]::Round($sw.Elapsed.TotalMinutes, 2)
-          $passed = (Select-String -Path tests.log -Pattern '^test result: ok\.').Count
-          $failed = (Select-String -Path tests.log -Pattern '^test result: FAILED\.').Count
-          @{ test_minutes = $ms; binaries_ok = $passed; binaries_failed = $failed } | ConvertTo-Json | Set-Content -Path matn-baseline-tests.json -Encoding utf8
-          @"
-          ### خط الأساس — الاختبارات
-
-          | مقياس | القيمة |
-          |---|---|
-          | زمن الاختبارات (دقيقة) | $ms |
-          | ثنائيات اختبار ناجحة | $passed |
-          | ثنائيات فاشلة | $failed |
-          | الخروج | $code |
-          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $ok = (Select-String -Path tests.log -Pattern '^test result: ok\.').Count
+          $bad = (Select-String -Path tests.log -Pattern '^test result: FAILED\.').Count
+          @{ test_minutes = $ms; binaries_ok = $ok; binaries_failed = $bad } | ConvertTo-Json | Set-Content -Path matn-baseline-tests.json -Encoding utf8
+          "tests_exit=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           exit $code
 
+      # قناة قراءة الإخفاقات: annotation لكل اختبار فاشل، تُقرأ من api.github.com.
+      - name: Report failing tests as annotations
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path tests.log)) { Write-Host 'no tests.log'; exit 0 }
+          $lines = Get-Content tests.log
+          $names = @()
+          foreach ($l in $lines) {
+            if ($l -match '^test\s+(?<n>\S+)\s+\.\.\.\s*FAILED') { $names += $Matches['n'] }
+          }
+          $names = @($names | Select-Object -Unique)
+          $crates = @($lines | Select-String -Pattern 'error: test failed, to rerun pass `-p (?<c>[A-Za-z0-9_-]+)' |
+                     ForEach-Object { $_.Matches[0].Groups['c'].Value } | Select-Object -Unique)
+          $errs = @($lines | Select-String -Pattern '^(error(\[E[0-9]+\])?: |thread .* panicked at )' |
+                    ForEach-Object { $_.Line.Trim() } | Select-Object -Unique)
+          Write-Host "failing tests: $($names.Count); failed crates: $($crates -join ', ')"
+          foreach ($n in ($names | Select-Object -First 40)) { Write-Host "::error title=failing test::$n" }
+          foreach ($c in $crates) { Write-Host "::error title=failing crate::$c" }
+          foreach ($e in ($errs | Select-Object -First 20)) {
+            $one = ($e -replace "`r?`n", ' ')
+            if ($one.Length -gt 250) { $one = $one.Substring(0, 250) }
+            Write-Host "::error title=diagnostic::$one"
+          }
+          if ($names.Count -gt 0) {
+            ("### اختبارات فاشلة`n`n" + (($names | ForEach-Object { "- ``$_``" }) -join "`n")) |
+              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+      - name: Save cargo and target cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # طبقات: always() لأنها كانت تُتخطّى حين تفشل الاختبارات، وهي رخيصة ويجب أن تُقاس دائمًا.
       - name: Layer rules
+        if: always()
         shell: pwsh
         run: |
           cargo xtask layers
