@@ -248,23 +248,53 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-matn-
 
-      - name: Run the failing tests, with their output
+      - name: Start the log
+        shell: pwsh
+        run: Set-Content -Path tests.log -Value ''
+
+      # observation contract test: runs generate.py, which itself builds the recognizer with cargo
+      - name: 'wordcraft-validate :: observation_contracts_are_current'
+        continue-on-error: true
+        timeout-minutes: 15
         shell: pwsh
         run: |
-          # الفشل هنا مقصود: الغرض قراءة نصوصه.
-          $targets = @(
-            @{ pkg = 'wordcraft-validate'; filter = 'observation_contracts_are_current' },
-            @{ pkg = 'wordcraft-ui-egui'; filter = 'options::tests::folder_settings_have_apply_and_clear' },
-            @{ pkg = 'wordcraft-mcp'; filter = 'backend::remote::tests' },
-            @{ pkg = 'wordcraft-engine'; filter = 'an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page' }
-          )
-          '' | Set-Content tests.log
-          foreach ($t in $targets) {
-            "=== $($t.pkg) :: $($t.filter) ===" | Tee-Object -FilePath tests.log -Append
-            cargo test -p $t.pkg --no-fail-fast -- $t.filter 2>&1 | Tee-Object -FilePath tests.log -Append
-          }
+          # الفشل مقصود: الغرض قراءة نصه. المهلة تمنع تعليقًا واحدًا من حجب البقية.
+          "=== wordcraft-validate :: observation_contracts_are_current ===" | Out-File -FilePath tests.log -Append -Encoding utf8
+          cargo test -p wordcraft-validate --no-fail-fast -- observation_contracts_are_current 2>&1 | Tee-Object -FilePath tests.log -Append
           exit 0
 
+      # folder settings test: panics inside epaint's font lookup
+      - name: 'wordcraft-ui-egui :: options::tests::folder_settings_have_apply_and_clear'
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          # الفشل مقصود: الغرض قراءة نصه. المهلة تمنع تعليقًا واحدًا من حجب البقية.
+          "=== wordcraft-ui-egui :: options::tests::folder_settings_have_apply_and_clear ===" | Out-File -FilePath tests.log -Append -Encoding utf8
+          cargo test -p wordcraft-ui-egui --no-fail-fast -- options::tests::folder_settings_have_apply_and_clear 2>&1 | Tee-Object -FilePath tests.log -Append
+          exit 0
+
+      # remote backend tests: loopback TCP and a token file
+      - name: 'wordcraft-mcp :: backend::remote::tests'
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          # الفشل مقصود: الغرض قراءة نصه. المهلة تمنع تعليقًا واحدًا من حجب البقية.
+          "=== wordcraft-mcp :: backend::remote::tests ===" | Out-File -FilePath tests.log -Append -Encoding utf8
+          cargo test -p wordcraft-mcp --no-fail-fast -- backend::remote::tests 2>&1 | Tee-Object -FilePath tests.log -Append
+          exit 0
+
+      # bidi layout test: asserts page numbers
+      - name: 'wordcraft-engine :: an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page'
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          # الفشل مقصود: الغرض قراءة نصه. المهلة تمنع تعليقًا واحدًا من حجب البقية.
+          "=== wordcraft-engine :: an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page ===" | Out-File -FilePath tests.log -Append -Encoding utf8
+          cargo test -p wordcraft-engine --no-fail-fast -- an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page 2>&1 | Tee-Object -FilePath tests.log -Append
+          exit 0
       - name: Report failing tests as annotations
         if: always()
         run: python "$env:RUNNER_TEMP\test_failures.py" tests.log
