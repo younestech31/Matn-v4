@@ -30,7 +30,7 @@ CRATE = re.compile(r"error: test failed, to rerun pass `-p (?P<crate>[A-Za-z0-9_
 INTERESTING = re.compile(r"panicked at|assertion|^  left:|^ right:|^thread |^error")
 
 MAX_LINES = 12
-MAX_CHARS = 1800
+MAX_CHARS = 2500
 
 
 def escape(text: str) -> str:
@@ -80,10 +80,12 @@ def read(paths: list[str]) -> tuple[dict[str, list[str]], list[str], list[str]]:
 
 
 def digest(lines: list[str]) -> list[str]:
+    """نصّ الفشل كما ينفعه قارئه: سطر الـpanic وما يليه (رسالة assert أو رسالة unwrap)."""
     picked = [ln.rstrip() for ln in lines if ln.strip()]
-    useful = [ln for ln in picked if INTERESTING.search(ln)]
-    chosen = useful or picked
-    return chosen[:MAX_LINES]
+    for i, line in enumerate(picked):
+        if line.startswith("thread ") or INTERESTING.search(line):
+            return picked[i : i + MAX_LINES]
+    return picked[:MAX_LINES]
 
 
 def main(argv: list[str]) -> int:

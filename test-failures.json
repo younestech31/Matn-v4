@@ -1,0 +1,20 @@
+{
+  "tests": [
+    {
+      "test": "contract_tests::observation_contracts_are_current_and_reject_undeclared_consumption",
+      "detail": "thread 'contract_tests::observation_contracts_are_current_and_reject_undeclared_consumption' (7760) panicked at crates\\validate\\src\\contract_tests.rs:12:5:\nobservation contract is stale\nstderr: Traceback (most recent call last):\n  File \"observations/generate.py\", line 1219, in main\n    verify_output(path.name, path.read_text() if path.exists() else '', value)\nAssertionError: reader-contracts.json differs\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+    },
+    {
+      "test": "options::tests::folder_settings_have_apply_and_clear",
+      "detail": "thread 'options::tests::folder_settings_have_apply_and_clear' (7040) panicked at C:\\Users\\runneradmin\\.cargo\\git\\checkouts\\egui-057e9a0485eda407\\dab3e05\\crates\\epaint\\src\\text\\fonts.rs:893:9:\nFont family '' not found\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+    },
+    {
+      "test": "backend::remote::tests::a_lazy_remote_serves_once_the_app_opens",
+      "detail": "thread 'backend::remote::tests::a_lazy_remote_serves_once_the_app_opens' (7404) panicked at crates\\mcp\\src\\backend\\remote.rs:501:58:\ncalled `Result::unwrap()` on an `Err` value: \"document.inspect: not reachable at 127.0.0.1:51344 — the app is not running\""
+    }
+  ],
+  "crates": [],
+  "logs": [
+    "/tmp/tests3.log"
+  ]
+}

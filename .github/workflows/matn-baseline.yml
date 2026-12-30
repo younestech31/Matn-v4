@@ -29,13 +29,18 @@ on:
         description: 'شغّل الاختبارات الفاشلة المعروفة فقط، بنصّ فشلها الكامل'
         type: boolean
         default: false
+      checkout_ref:
+        description: 'التزام المطلوب اختباره (فارغ = رأس الفرع). لاختبار خط أساس نظيف مثل 402187e'
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  # مجموعة لكل (فرع، نوع التشغيل): تشغيل التشخيص لا يقف في طابور خلف خط أساس كامل.
-  group: matn-baseline-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.only_failing_tests || 'full' }}
+  # مجموعة لكل (فرع، نوع تشغيل، التزام): تشغيل التشخيص لا يقف في طابور خلف خط أساس كامل،
+  # وتشخيصان لالتزامين مختلفين يعملان معًا.
+  group: matn-baseline-${{ github.ref }}-${{ github.event_name }}-${{ inputs.checkout_ref || github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -184,7 +189,8 @@ jobs:
           retention-days: 30
 
   # يعيد تشغيل الاختبارات الفاشلة المعروفة فقط، بنصّ فشلها الكامل، على الذاكرة المخبأة من
-  # الخط الأساس. الغرض: معرفة سبب كل فشل بسرعة بدل انتظار ساعة ونصف لخط أساس كامل.
+  # خط الأساس. الغرض: معرفة سبب كل فشل بسرعة بدل انتظار خط أساس كامل، ومقارنة الفرع بخط
+  # أساس نظيف (checkout_ref) لتمييز الفشل الموروث من الانحدار.
   failing-tests:
     if: github.event_name == 'workflow_dispatch' && inputs.only_failing_tests
     runs-on: windows-latest
@@ -199,12 +205,33 @@ jobs:
         with:
           fetch-depth: 1
 
+      # السكربت يُنقل خارج مساحة العمل قبل الانتقال إلى التزام أقدم قد لا يكون فيه.
+      - name: Keep the failure reporter
+        shell: pwsh
+        run: Copy-Item tools/ci/test_failures.py "$env:RUNNER_TEMP\test_failures.py" -Force
+
+      - name: Select the commit to test
+        if: inputs.checkout_ref != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git fetch --depth 1 origin "${{ inputs.checkout_ref }}"
+          git checkout --detach FETCH_HEAD
+          Write-Host "testing $(git rev-parse HEAD) $(git log --oneline -1)"
+
+      - name: Show what is being tested
+        shell: pwsh
+        run: |
+          git log --oneline -1
+          Get-Content craft-i18n.rev
+
       - name: Check out craft-i18n at the pinned commit
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $rev = (Get-Content craft-i18n.rev -Raw).Trim()
           $dir = Join-Path $env:RUNNER_TEMP 'craft-i18n'
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
           git clone --filter=blob:none --no-checkout https://github.com/storytold/craft-i18n $dir
           git -C $dir checkout $rev
           "CRAFT_I18N_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -240,7 +267,7 @@ jobs:
 
       - name: Report failing tests as annotations
         if: always()
-        run: python tools/ci/test_failures.py tests.log
+        run: python "$env:RUNNER_TEMP\test_failures.py" tests.log
 
       - name: Upload the log
         if: always()
