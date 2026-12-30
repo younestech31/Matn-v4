@@ -1,16 +1,22 @@
 name: Matn baseline (Windows)
 
 # المرحلة 0 من برومبت «مَتْن»: بناء واختبار خط الأساس على ويندوز فقط.
-# لا يستعمل هذا الملف أي Action خارجي غير actions/checkout وactions/cache الرسميين،
-# ولا يعتمد على storytold/craft-common-actions، كي يعمل في نسخة (fork) مستقلة.
+# لا يستعمل هذا الملف أي Action خارجي غير actions/checkout وactions/cache/upload-artifact
+# الرسميين، ولا يعتمد على storytold/craft-common-actions، كي يعمل في نسخة (fork) مستقلة.
 #
 # يقيس ويحفظ: زمن البناء، حجم wordcraft.exe، عدد حزم Cargo.lock، زمن الاختبارات.
-# ويرفع أسماء الاختبارات الفاشلة في **annotations** على الـcheck run، لأن الـartifacts
-# وسجلات المهام تُخدَّم من نطاق blob خارج نطاق خروج بعض البيئات، وannotations تُقرأ من
-# api.github.com مباشرة:
+#
+# **قناة قراءة الإخفاقات:** ملفات الـartifacts وسجلات المهام تُخدَّم من نطاق blob خارج نطاق
+# خروج بعض البيئات، لذلك لا يُعتمد عليها. كل اختبار فاشل يصبح **annotation** على الـcheck run،
+# ويُكتب في ملخّص المهمة، ويُحفظ في test-failures.json. تُقرأ من api.github.com:
 #
 #     gh api repos/<owner>/<repo>/commits/<sha>/check-runs --jq '.check_runs[].id'
-#     gh api repos/<owner>/<repo>/check-runs/<id>/annotations --jq '.annotations[].message'
+#     gh api repos/<owner>/<repo>/check-runs/<id>/annotations \
+#        --jq '.annotations[] | "\(.title): \(.message)"'
+#
+# ولبناء سريع يعيد تشغيل الاختبارات الفاشلة وحدها بنصها الكامل:
+#
+#     gh workflow run matn-baseline.yml --ref <branch> -f only_failing_tests=true
 
 on:
   push:
@@ -18,16 +24,23 @@ on:
       - 'arena/**'
       - main
   workflow_dispatch:
+    inputs:
+      only_failing_tests:
+        description: 'شغّل الاختبارات الفاشلة المعروفة فقط، بنصّ فشلها الكامل'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: matn-baseline-${{ github.ref }}
+  # مجموعة لكل (فرع، نوع التشغيل): تشغيل التشخيص لا يقف في طابور خلف خط أساس كامل.
+  group: matn-baseline-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.only_failing_tests || 'full' }}
   cancel-in-progress: false
 
 jobs:
   baseline:
+    if: github.event_name != 'workflow_dispatch' || inputs.only_failing_tests == false
     runs-on: windows-latest
     timeout-minutes: 330
 
@@ -117,8 +130,8 @@ jobs:
       - name: Tests (timed)
         id: tests
         # حدّ زمني للخطوة لا للمهمة: لو تعلّق اختبار، تفشل الخطوة في وقت معروف وتبقى الخطوة
-        # التالية (if: always()) تعمل وتُعلن ما فشل قبل التعليق. الحدّ الأعلى للمهمة يقتل
-        # المهمة كلها فلا تعمل الخطوات التالية أصلًا.
+        # التالية (if: always()) تعمل وتُعلن ما فشل قبل التعليق. حدّ المهمة يقتل المهمة كلها
+        # فلا تعمل الخطوات التالية أصلًا.
         timeout-minutes: 150
         shell: pwsh
         run: |
@@ -130,38 +143,15 @@ jobs:
           $ms = [math]::Round($sw.Elapsed.TotalMinutes, 2)
           $ok = (Select-String -Path tests.log -Pattern '^test result: ok\.').Count
           $bad = (Select-String -Path tests.log -Pattern '^test result: FAILED\.').Count
-          @{ test_minutes = $ms; binaries_ok = $ok; binaries_failed = $bad } | ConvertTo-Json | Set-Content -Path matn-baseline-tests.json -Encoding utf8
+          @{ test_minutes = $ms; binaries_ok = $ok; binaries_failed = $bad } |
+            ConvertTo-Json | Set-Content -Path matn-baseline-tests.json -Encoding utf8
           "tests_exit=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           exit $code
 
-      # قناة قراءة الإخفاقات: annotation لكل اختبار فاشل، تُقرأ من api.github.com.
+      # كل اختبار فاشل + نص فشله → annotation (وبديلها في ملخّص المهمة).
       - name: Report failing tests as annotations
         if: always()
-        shell: pwsh
-        run: |
-          if (-not (Test-Path tests.log)) { Write-Host 'no tests.log'; exit 0 }
-          $lines = Get-Content tests.log
-          $names = @()
-          foreach ($l in $lines) {
-            if ($l -match '^test\s+(?<n>\S+)\s+\.\.\.\s*FAILED') { $names += $Matches['n'] }
-          }
-          $names = @($names | Select-Object -Unique)
-          $crates = @($lines | Select-String -Pattern 'error: test failed, to rerun pass `-p (?<c>[A-Za-z0-9_-]+)' |
-                     ForEach-Object { $_.Matches[0].Groups['c'].Value } | Select-Object -Unique)
-          $errs = @($lines | Select-String -Pattern '^(error(\[E[0-9]+\])?: |thread .* panicked at )' |
-                    ForEach-Object { $_.Line.Trim() } | Select-Object -Unique)
-          Write-Host "failing tests: $($names.Count); failed crates: $($crates -join ', ')"
-          foreach ($n in ($names | Select-Object -First 40)) { Write-Host "::error title=failing test::$n" }
-          foreach ($c in $crates) { Write-Host "::error title=failing crate::$c" }
-          foreach ($e in ($errs | Select-Object -First 20)) {
-            $one = ($e -replace "`r?`n", ' ')
-            if ($one.Length -gt 250) { $one = $one.Substring(0, 250) }
-            Write-Host "::error title=diagnostic::$one"
-          }
-          if ($names.Count -gt 0) {
-            ("### اختبارات فاشلة`n`n" + (($names | ForEach-Object { "- ``$_``" }) -join "`n")) |
-              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          }
+        run: python tools/ci/test_failures.py tests.log
 
       - name: Save cargo and target cache
         if: always()
@@ -188,6 +178,77 @@ jobs:
           name: matn-baseline
           path: |
             matn-baseline-*.json
+            test-failures.json
             tests.log
           if-no-files-found: warn
           retention-days: 30
+
+  # يعيد تشغيل الاختبارات الفاشلة المعروفة فقط، بنصّ فشلها الكامل، على الذاكرة المخبأة من
+  # الخط الأساس. الغرض: معرفة سبب كل فشل بسرعة بدل انتظار ساعة ونصف لخط أساس كامل.
+  failing-tests:
+    if: github.event_name == 'workflow_dispatch' && inputs.only_failing_tests
+    runs-on: windows-latest
+    timeout-minutes: 120
+
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Check out craft-i18n at the pinned commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rev = (Get-Content craft-i18n.rev -Raw).Trim()
+          $dir = Join-Path $env:RUNNER_TEMP 'craft-i18n'
+          git clone --filter=blob:none --no-checkout https://github.com/storytold/craft-i18n $dir
+          git -C $dir checkout $rev
+          "CRAFT_I18N_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Restore cargo and target cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-matn-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-matn-
+
+      - name: Run the failing tests, with their output
+        shell: pwsh
+        run: |
+          # الفشل هنا مقصود: الغرض قراءة نصوصه.
+          $targets = @(
+            @{ pkg = 'wordcraft-validate'; filter = 'observation_contracts_are_current' },
+            @{ pkg = 'wordcraft-ui-egui'; filter = 'options::tests::folder_settings_have_apply_and_clear' },
+            @{ pkg = 'wordcraft-mcp'; filter = 'backend::remote::tests' },
+            @{ pkg = 'wordcraft-engine'; filter = 'an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page' }
+          )
+          '' | Set-Content tests.log
+          foreach ($t in $targets) {
+            "=== $($t.pkg) :: $($t.filter) ===" | Tee-Object -FilePath tests.log -Append
+            cargo test -p $t.pkg --no-fail-fast -- $t.filter 2>&1 | Tee-Object -FilePath tests.log -Append
+          }
+          exit 0
+
+      - name: Report failing tests as annotations
+        if: always()
+        run: python tools/ci/test_failures.py tests.log
+
+      - name: Upload the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: matn-failing-tests
+          path: |
+            tests.log
+            test-failures.json
+          if-no-files-found: warn
+          retention-days: 14
