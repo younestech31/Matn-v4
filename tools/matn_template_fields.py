@@ -11,6 +11,10 @@
   2. ``--dry-run``    يبني الحقول في الذاكرة ويقارن نص المستند قبل/بعد، دون كتابة.
   3. بلا خيار          يكتب ``<out>/<name>.docx`` + ``report.json`` + ``report.md``.
 
+وللمسبار وضع مستقل تمامًا (لا يحتاج قوالب ولا محرك):
+
+    python3 tools/matn_template_fields.py --probe-long-value /tmp/probe.docx --probe-length 300
+
 دمج الـruns المقسّمة يستعمل ``normalize_template`` من ``contract-engine`` (وهو ما طلبه البرومبت):
 
     python3 tools/matn_template_fields.py \
@@ -373,15 +377,169 @@ def convert(source: Path, out: Path, normalize, dry_run: bool) -> int:
     return 1 if failures else 0
 
 
+# --------------------------------------------------------------------------------------------
+# مسبار القيمة الطويلة (--probe-long-value)
+#
+# السؤال الذي يجيب عنه: هل تبقى قيمة خاصية مخصّصة طويلة (عنوان مكتب، أو نص بند) كاملةً داخل
+# حقل ``DOCPROPERTY`` في Word، أم تُقصّ عند 255 حرفًا كما تفعل حقول النماذج القديمة؟
+# الملف الناتج وثيقة DOCX صغيرة مبنية من الصفر (بلا lxml وبلا أي قالب رسمي):
+#   * خاصية ``office_name`` بطول مطلوب،
+#   * فقرة فيها حقل ``DOCPROPERTY "office_name"``،
+#   * وفقرة نص عادي بالقيمة نفسها للمقارنة،
+#   * وفقرة تقول الطول المتوقّع وآخر 12 حرفًا منه.
+# --------------------------------------------------------------------------------------------
+
+CUSTOM_FMTID = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"
+LONG_PHRASE = "المكتب الوطني للتوثيق والتحفيظ العقاري — نص طويل لاختبار قيمة خاصية أطول من ٢٥٥ حرفًا. "
+
+
+def long_value(length: int) -> str:
+    """قيمة عربية بطول ``length`` بالضبط، تنتهي بعلامة نهاية يمكن التحقق منها بالعين."""
+    tail = f"⟪نهاية القيمة: {length} حرفًا⟫"
+    if length <= len(tail) + len(LONG_PHRASE):
+        raise SystemExit("--probe-length صغير جدًا لهذا المسبار")
+    body = LONG_PHRASE * (1 + length // len(LONG_PHRASE))
+    return (body[: length - len(tail)] + tail)[:length]
+
+
+def _xml(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def _probe_document(value: str, name: str, length: int) -> str:
+    head = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    instr = f' DOCPROPERTY "{name}" '
+    paras = [
+        f'<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>مسبار القيمة الطويلة: خاصية «{_xml(name)}» بطول {length} حرفًا</w:t></w:r></w:p>',
+        "<w:p><w:r><w:t>1) الحقل (اضغط F9 عليه ثم راقب ما يظهر):</w:t></w:r></w:p>",
+        "<w:p>"
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+        f'<w:r><w:instrText xml:space="preserve">{_xml(instr)}</w:instrText></w:r>'
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+        f'<w:r><w:t xml:space="preserve">«{_xml(name)}»</w:t></w:r>'
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+        "</w:p>",
+        "<w:p><w:r><w:t>2) القيمة نفسها كنص عادي (هكذا يجب أن يبدو الحقل بعد F9):</w:t></w:r></w:p>",
+        f'<w:p><w:r><w:t xml:space="preserve">{_xml(value)}</w:t></w:r></w:p>',
+        "<w:p><w:r><w:t>3) آخر 12 حرفًا من القيمة: «"
+        f'{_xml(value[-12:])}' + "» — إن ظهرت في الحقل فالقيمة كاملة.</w:t></w:r></w:p>",
+        "<w:p><w:r><w:t>4) File › Info › Advanced Properties › Custom: قيمة "
+        f"«{_xml(name)}» بطول {length} حرفًا.</w:t></w:r></w:p>",
+    ]
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<w:document xmlns:w="{head}"><w:body>'
+        + "".join(paras)
+        + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" '
+        'w:bottom="1134" w:left="1134" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr>'
+        "</w:body></w:document>"
+    )
+
+
+PROBE_PARTS_HEAD = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    '<Default Extension="xml" ContentType="application/xml"/>'
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+    '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+    '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
+    '<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>'
+    "</Types>"
+)
+PROBE_ROOT_RELS = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>'
+    '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/>'
+    "</Relationships>"
+)
+PROBE_DOCUMENT_RELS = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+    "</Relationships>"
+)
+PROBE_STYLES = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    f'<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr>'
+    '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Traditional Arabic"/>'
+    '<w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/></w:rPr></w:rPrDefault>'
+    '<w:pPrDefault><w:pPr><w:bidi/><w:jc w:val="both"/></w:pPr></w:pPrDefault></w:docDefaults>'
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>'
+    '<w:pPr><w:bidi/></w:pPr></w:style></w:styles>'
+)
+PROBE_CORE = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+    'xmlns:dc="http://purl.org/dc/elements/1.1/">'
+    "<dc:title>مَتْن — مسبار القيمة الطويلة</dc:title><dc:creator>مَتْن</dc:creator>"
+    "</cp:coreProperties>"
+)
+
+
+def _probe_custom(value: str, name: str) -> str:
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" '
+        'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
+        f'<property fmtid="{CUSTOM_FMTID}" pid="2" name="{_xml(name)}">'
+        f"<vt:lpwstr>{_xml(value)}</vt:lpwstr></property></Properties>"
+    )
+
+
+def probe_long_value(out: Path, length: int, name: str) -> int:
+    value = long_value(length)
+    parts = {
+        "[Content_Types].xml": PROBE_PARTS_HEAD,
+        "_rels/.rels": PROBE_ROOT_RELS,
+        "word/document.xml": _probe_document(value, name, length),
+        "word/_rels/document.xml.rels": PROBE_DOCUMENT_RELS,
+        "word/styles.xml": PROBE_STYLES,
+        "docProps/core.xml": PROBE_CORE,
+        "docProps/custom.xml": _probe_custom(value, name),
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name_, xml in parts.items():
+            z.writestr(name_, xml.encode("utf8"))
+    # تحقّق فوري: كل جزء يُقرأ بـElementTree، والقيمة تعود بطولها الكامل.
+    with zipfile.ZipFile(out) as z:
+        for name_ in parts:
+            ET.fromstring(z.read(name_))
+        got = ET.fromstring(z.read("docProps/custom.xml")).find(f".//{{http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes}}lpwstr")
+    if got is None or got.text != value:
+        return 1
+    print(f"كُتب: {out}")
+    print(f"الخاصية: {name} — الطول: {len(value)} حرفًا (utf-16: {len(value.encode('utf-16-le')) // 2})")
+    print(f"آخر 12 حرفًا: {value[-12:]}")
+    print("المطلوب في Word: 1) اضغط F9 على الحقل. 2) قارن ما ظهر بالفقرة النصية. 3) احفظ؛ أعد الفتح؛ اقبل التحديث.")
+    print("            4) Advanced Properties › Custom: هل القيمة كاملة؟ 5) ثم صدّر PDF من «مَتْن» وراجع الحقل فيه.")
+    return 0
+
+
 def main(argv: Iterable[str]) -> int:
     ap = argparse.ArgumentParser(description="تحويل رموز القوالب إلى حقول DOCPROPERTY (على نسخ فقط).")
-    ap.add_argument("--source", type=Path, required=True, help="مجلد نسخ القوالب")
+    ap.add_argument("--source", type=Path, help="مجلد نسخ القوالب (مطلوب إلا مع --probe-long-value)")
     ap.add_argument("--out", type=Path, help="مجلد الناتج (لا يجوز أن يكون مجلد القوالب الرسمية)")
     ap.add_argument("--engine-path", type=Path, help="مسار مستودع contract-engine (لـnormalize_template)")
     ap.add_argument("--selfcheck", action="store_true", help="إحصاء فقط، دون XML أو كتابة")
     ap.add_argument("--dry-run", action="store_true", help="تحويل في الذاكرة ومقارنة النص، دون كتابة ملفات")
+    ap.add_argument(
+        "--probe-long-value",
+        type=Path,
+        metavar="OUT.docx",
+        help="يكتب وثيقة اختبار لقيمة خاصية طويلة داخل حقل DOCPROPERTY (بلا قوالب ولا lxml)",
+    )
+    ap.add_argument("--probe-length", type=int, default=300, help="طول القيمة في المسبار (افتراضي 300)")
+    ap.add_argument("--probe-name", default="office_name", help="اسم الخاصية في المسبار (افتراضي office_name)")
     args = ap.parse_args(list(argv))
 
+    if args.probe_long_value is not None:
+        return probe_long_value(args.probe_long_value, args.probe_length, args.probe_name)
+    if args.source is None:
+        sys.exit("--source مطلوب (إلا مع --probe-long-value)")
     if args.selfcheck:
         return selfcheck(args.source)
 
