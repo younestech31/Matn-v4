@@ -89,6 +89,11 @@ def digest(lines: list[str]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    # stdout على ويندوز cp1252: حرف واحد خارجها يُسقط الطباعة فيضيع ما بقي من الاختبارات.
+    try:
+        sys.stdout.reconfigure(encoding="utf8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
     if not argv:
         print("usage: test_failures.py tests.log [...]")
         return 0
@@ -121,4 +126,13 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    # لا يفشل هذا السكربت أبدًا: فشله يُخفي تقريره بدل أن ينشره.
+    try:
+        code = main(sys.argv[1:])
+    except Exception as error:  # noqa: BLE001 - the report must never hide itself
+        import traceback
+
+        print(f"::warning title=test_failures.py::{escape(str(error))}")
+        traceback.print_exc(file=sys.stderr)
+        code = 0
+    raise SystemExit(code)
