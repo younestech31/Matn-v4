@@ -52,6 +52,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       CRAFT_I18N_REQUIRED: '1'
+      CRAFT_FONTS_REQUIRED: '1'
 
     steps:
       - name: Checkout
@@ -89,6 +90,22 @@ jobs:
           git clone --filter=blob:none --no-checkout https://github.com/storytold/craft-i18n $dir
           git -C $dir checkout $rev
           "CRAFT_I18N_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      # خطوط الواجهة لكل كتابة (ومعها العربية) تُدمج وقت البناء من craft-fonts؛ بلا هذا المتغيّر
+      # يبقى CRAFT_FONTS فارغًا: الواجهة العربية تصير مربّعات، واختبار الواجهة يفشل بـ
+      # «No glyph for "ا"». المرجع المثبّت هو المذكور في docs/egui-037-migration-plan.md.
+      - name: Check out craft-fonts at the pinned commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rev = 'b076417b5880bd4154bd22f00695b1d28c6bea83'
+          $dir = Join-Path $env:RUNNER_TEMP 'craft-fonts'
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          git clone --filter=blob:none --no-checkout https://github.com/storytold/craft-fonts $dir
+          git -C $dir checkout $rev
+          "CRAFT_FONTS_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "craft-fonts at $rev -> $dir"
+          Get-Content (Join-Path $dir 'fonts/manifest.txt') | Select-Object -First 6
+
           Write-Host "craft-i18n at $rev -> $dir"
 
       # restore/save منفصلان: actions/cache@v4 لا يحفظ الذاكرة إذا فشلت المهمة، فكل محاولة
@@ -121,6 +138,8 @@ jobs:
             rustc = (rustc -V); build_minutes = $ms; exe_bytes = $exe.Length; exe_mb = $mb
             cargo_lock_packages = $pkgs; commit = $env:GITHUB_SHA; runner = $env:ImageOS
           } | ConvertTo-Json | Set-Content -Path matn-baseline-build.json -Encoding utf8
+          # ملاحظات (notices) تُقرأ من api.github.com مثل الـannotations: الحجم والزمن والمقاييس.
+          Write-Host "::notice title=matn-build::minutes=$ms exe_bytes=$($exe.Length) exe_mb=$mb cargo_lock_packages=$pkgs rustc=$(rustc -V)"
           @"
           ### خط الأساس — البناء
 
@@ -150,6 +169,7 @@ jobs:
           $bad = (Select-String -Path tests.log -Pattern '^test result: FAILED\.').Count
           @{ test_minutes = $ms; binaries_ok = $ok; binaries_failed = $bad } |
             ConvertTo-Json | Set-Content -Path matn-baseline-tests.json -Encoding utf8
+          Write-Host "::notice title=matn-tests::minutes=$ms binaries_ok=$ok binaries_failed=$bad exit=$code"
           "tests_exit=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           exit $code
 
@@ -174,7 +194,9 @@ jobs:
         shell: pwsh
         run: |
           cargo xtask layers
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = $LASTEXITCODE
+          Write-Host "::notice title=matn-layers::exit=$code"
+          if ($code -ne 0) { exit $code }
 
       - name: Upload baseline metrics
         if: always()
@@ -198,6 +220,7 @@ jobs:
 
     env:
       CARGO_TERM_COLOR: always
+      CRAFT_FONTS_REQUIRED: '1'
 
     steps:
       - name: Checkout
@@ -235,6 +258,22 @@ jobs:
           git clone --filter=blob:none --no-checkout https://github.com/storytold/craft-i18n $dir
           git -C $dir checkout $rev
           "CRAFT_I18N_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      # خطوط الواجهة لكل كتابة (ومعها العربية) تُدمج وقت البناء من craft-fonts؛ بلا هذا المتغيّر
+      # يبقى CRAFT_FONTS فارغًا: الواجهة العربية تصير مربّعات، واختبار الواجهة يفشل بـ
+      # «No glyph for "ا"». المرجع المثبّت هو المذكور في docs/egui-037-migration-plan.md.
+      - name: Check out craft-fonts at the pinned commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rev = 'b076417b5880bd4154bd22f00695b1d28c6bea83'
+          $dir = Join-Path $env:RUNNER_TEMP 'craft-fonts'
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          git clone --filter=blob:none --no-checkout https://github.com/storytold/craft-fonts $dir
+          git -C $dir checkout $rev
+          "CRAFT_FONTS_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "craft-fonts at $rev -> $dir"
+          Get-Content (Join-Path $dir 'fonts/manifest.txt') | Select-Object -First 6
+
 
       - name: Restore cargo and target cache
         id: cache
