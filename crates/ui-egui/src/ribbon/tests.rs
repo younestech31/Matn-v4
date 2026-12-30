@@ -2121,6 +2121,8 @@ fn the_bullet_and_symbol_menus_draw_their_symbols_without_optional_or_installed_
 
 /// #7310: unimplemented stub ribbon buttons (Dictate, Ink to Math, Translate, Block Authors)
 /// resolve disabled in the ribbon UI and are known to the command catalog without warnings.
+/// A stub whose tab this build hides (`HIDDEN_TABS`) is still in the catalog and draws nowhere:
+/// the strip moves the active tab off the hidden one instead of drawing its groups.
 #[test]
 fn unimplemented_stub_ribbon_buttons_are_disabled() {
     use egui::accesskit::Role;
@@ -2139,6 +2141,14 @@ fn unimplemented_stub_ribbon_buttons_are_disabled() {
         let keymap = craft::ui::runtime::commands::keymap(&h.ctx).expect("command board has a keymap");
         assert!(keymap.catalog().iter().any(|def| def.command.id == id), "{tab}: stub command {id} should be registered in the app catalog");
 
+        if wordcraft_engine::ribbon::HIDDEN_TABS.contains(&tab) {
+            assert_ne!(h.state().ui.tab, tab, "{tab} is hidden, so the strip does not leave it active");
+            let drawn = h.query_all(By::new().role(Role::Button)).any(|n| {
+                n.accesskit_node().label().is_some_and(|l| l.split_whitespace().collect::<Vec<_>>().join(" ") == expected_label)
+            });
+            assert!(!drawn, "{tab}: a hidden tab draws no button, so '{expected_label}' is not on screen");
+            continue;
+        }
         let button = h
             .query_all(By::new().role(Role::Button))
             .find(|n| n.accesskit_node().label().is_some_and(|l| l.split_whitespace().collect::<Vec<_>>().join(" ") == expected_label))
