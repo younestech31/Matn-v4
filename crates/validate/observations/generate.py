@@ -166,7 +166,7 @@ def recognize(sources):
         build_start=time.perf_counter()
         build=subprocess.run(['cargo', 'build', '--locked', '--quiet', '--manifest-path', str(manifest),
                               '--target-dir', str(target), '--message-format=json'],
-                             check=True, stdout=subprocess.PIPE, text=True)
+                             check=True, stdout=subprocess.PIPE, text=True, encoding='utf-8')
         if _TIMINGS: print(f'recognizer build: {time.perf_counter()-build_start:.3f}s', file=sys.stderr)
         executable=recognizer_artifact(build.stdout, manifest)
         directory=tempfile.TemporaryDirectory(prefix='wordcraft-observation-recognizer-')
@@ -174,7 +174,7 @@ def recognize(sources):
             binary=recognizer_binary(executable, directory.name)
             if _TIMINGS: print(f'recognizer artifact: {executable}', file=sys.stderr)
             _RECOGNIZER = subprocess.Popen([str(binary)],
-                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding='utf-8')
         except BaseException:
             directory.cleanup()
             raise
@@ -365,10 +365,10 @@ def unit_audit(name, func, header, body, semantic_json, fields, enum_variants,
 
 def declarations(sources):
     rows=[];errors=[]
-    providers_text = (Path(__file__).parent / 'representation-contracts.json').read_text()
+    providers_text = (Path(__file__).parent / 'representation-contracts.json').read_text(encoding='utf-8')
     providers = json.loads(providers_text)
     seen_providers = set()
-    entry_loss_text = (Path(__file__).parent / 'entry-loss-contracts.json').read_text()
+    entry_loss_text = (Path(__file__).parent / 'entry-loss-contracts.json').read_text(encoding='utf-8')
     entry_loss = json.loads(entry_loss_text)
     seen_entry_loss = {}
     FIELDS.clear(); FIELDS.update(BASE_FIELDS)
@@ -377,7 +377,7 @@ def declarations(sources):
     audited = {name: text for name, text in sources.items()
                if not name.endswith('_tests.rs') and name not in {'model.rs','reserved.rs','contracts_generated.rs'}}
     recognized = recognize(audited)
-    reader_contracts = json.loads((Path(__file__).parent / 'reader-contracts.json').read_text())
+    reader_contracts = json.loads((Path(__file__).parent / 'reader-contracts.json').read_text(encoding='utf-8'))
     allowed_readers = Counter(json.dumps(r, sort_keys=True) for r in reader_contracts['readers'])
     actual_readers = Counter(json.dumps(r, sort_keys=True) for f in recognized.values() for r in f['readers'])
     for record in actual_readers - allowed_readers:
@@ -434,7 +434,7 @@ def outputs(rows):
         'Duplicate relationship IDs bind the first XML declaration in every reference path; swapping duplicates changes binding evidence.\n\n'
         '| Helper | Rules/conclusion | Collections/accessors | Intentional scope | Incompleteness causes | Fallback | Unknown package identity |\n'
         '|---|---|---|---|---|---|---|\n')
-    policy = json.loads((Path(__file__).parent / 'reader-contracts.json').read_text())
+    policy = json.loads((Path(__file__).parent / 'reader-contracts.json').read_text(encoding='utf-8'))
     pairs = sorted({r['type']+' + '+r['derive'] for r in policy['readers']})
     marker = '| Helper | Rules/conclusion |'
     at = header.index(marker)
@@ -1086,10 +1086,10 @@ def case_pool(rows, mutations, controls, jobs, timings):
         children=[]
         try:
             for index in range(jobs):
-                stdin=stack.enter_context(tempfile.TemporaryFile(mode='w+t'))
+                stdin=stack.enter_context(tempfile.TemporaryFile(mode='w+t', encoding='utf-8'))
                 json.dump(rows, stdin); stdin.seek(0)
-                stdout=stack.enter_context(tempfile.TemporaryFile(mode='w+t'))
-                stderr=stack.enter_context(tempfile.TemporaryFile(mode='w+t'))
+                stdout=stack.enter_context(tempfile.TemporaryFile(mode='w+t', encoding='utf-8'))
+                stderr=stack.enter_context(tempfile.TemporaryFile(mode='w+t', encoding='utf-8'))
                 command=[sys.executable, str(Path(__file__).resolve()), '--self-test',
                          '--shard', f'{index}/{jobs}', '--no-verify']
                 if timings: command.append('--timings')
@@ -1184,12 +1184,18 @@ def main():
     parser.add_argument('--shard',type=shard_value,help='internal worker/debug slice i/n (zero-based); verified parent rows on stdin')
     parser.add_argument('--no-verify',action='store_true',help=argparse.SUPPRESS)
     parser.add_argument('--timings',action='store_true',help='print timing and inventory details to stderr')
+    # واردات هذه الأداة نصّ مصدري Rust: صفحات الترميز المحلية (cp1252 على ويندوز) تُفسده.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding='utf-8')
+        except (AttributeError, ValueError):
+            pass
     args=parser.parse_args()
     _TIMINGS=args.timings
     if args.no_verify != (args.shard is not None) or (args.shard is not None and (not args.self_test or args.check)):
         parser.error('--no-verify is only for --self-test --shard i/n workers without --check')
     root=Path(__file__).resolve().parents[1]
-    sources={p.name:p.read_text() for p in (root/'src').glob('*.rs')}
+    sources={p.name:p.read_text(encoding='utf-8') for p in (root/'src').glob('*.rs')}
     start=time.perf_counter()
     if args.shard is not None:
         index, count=args.shard
@@ -1216,8 +1222,8 @@ def main():
     # Verify currency before spending time on mutations, even on the default test path.
     for path,value in zip(files,values):
         if args.check or args.self_test:
-            verify_output(path.name, path.read_text() if path.exists() else '', value)
-        else: path.write_text(value)
+            verify_output(path.name, path.read_text(encoding='utf-8') if path.exists() else '', value)
+        else: path.write_text(value, encoding='utf-8', newline='\n')
     if args.self_test: self_test(sources, rows, args.jobs, args.timings)
     print(f'{len(rows)} declared bounded consumers; register and access audit passed')
     if args.timings:
