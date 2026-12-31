@@ -218,21 +218,29 @@ jobs:
           $sw.Stop()
           $ms = [math]::Round($sw.Elapsed.TotalMinutes, 2)
           # A test binary that fails to compile never prints a test result: say why here, since the
-          # reporter below only reads test failures.
+          # reporter below only reads test failures. The notice carries the shape of the log and the
+          # first line that names an error, so one run is enough even when annotations are dropped.
+          $lines = @(Get-Content -Path tests.log -ErrorAction SilentlyContinue)
+          $first_error = ''
+          $errs = @()
           if ($code -ne 0) {
-            $errs = @(Select-String -Path tests.log -Pattern '^(error(\[E[0-9]+\])?|\s+--> )' | Select-Object -First 20)
+            $errs = @($lines | Where-Object { $_ -match 'error|--> ' } | Select-Object -First 12)
+            $first_error = ($errs | Select-Object -First 1)
             $i = 0
-            foreach ($line in $errs.Text) {
+            foreach ($line in $errs) {
               $i++
               $msg = $line -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
               Write-Output ('::error title=matn-test-build-fail-{0}::{1}' -f $i, $msg)
             }
           }
+          $log_lines = $lines.Count
+          $first_error = ($first_error -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A')
+          if ($first_error.Length -gt 200) { $first_error = $first_error.Substring(0, 200) }
           $ok = (Select-String -Path tests.log -Pattern '^test result: ok\.').Count
           $bad = (Select-String -Path tests.log -Pattern '^test result: FAILED\.').Count
           @{ test_minutes = $ms; binaries_ok = $ok; binaries_failed = $bad } |
             ConvertTo-Json | Set-Content -Path matn-baseline-tests.json -Encoding utf8
-          Write-Host "::notice title=matn-tests::minutes=$ms binaries_ok=$ok binaries_failed=$bad exit=$code"
+          Write-Host "::notice title=matn-tests::minutes=$ms binaries_ok=$ok binaries_failed=$bad exit=$code log_lines=$log_lines first_error=$first_error"
           "tests_exit=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           exit $code
 
