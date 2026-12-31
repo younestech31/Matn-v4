@@ -802,7 +802,8 @@ fn language_names_resolve_aliases_and_tags() {
 #[test]
 fn the_tab_strip_buttons_have_names() {
     let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
-    let mut h = app_harness(app, vec2(760.0, 700.0));
+    // Narrow enough that the strip still leaves tabs out: with the tabs «مَتْن» keeps, 760 pt holds them all.
+    let mut h = app_harness(app, vec2(520.0, 700.0));
     h.get_by_role_and_label(egui::accesskit::Role::Button, tl!("Share"));
     let more = h.get_by_role_and_label(egui::accesskit::Role::Button, tl!("More tabs"));
     more.click();

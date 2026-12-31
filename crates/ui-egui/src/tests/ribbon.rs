@@ -158,7 +158,7 @@ fn a_ribbon_tab_picked_from_more_tabs_has_the_focus_unless_it_was_clicked() {
     // build, so it is the menu's last row.
     let (last, home) = ((Role::MenuItem, "Citations"), (Role::MenuItemCheckBox, "Home"));
     for (how, (row, tab)) in [("screen reader", last), ("screen reader", home), ("keys", last), ("pointer", last)] {
-        let mut h = crate::test_harness::builder().with_size(egui::vec2(760.0, 700.0)).build_eframe(|_| typed());
+        let mut h = crate::test_harness::builder().with_size(egui::vec2(520.0, 700.0)).build_eframe(|_| typed());
         h.run_steps(4);
         assert!(h.query_by_role_and_label(Role::Tab, "Citations").is_none(), "the strip has no room for Citations");
         if how == "keys" {

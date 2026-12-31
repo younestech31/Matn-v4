@@ -1721,7 +1721,7 @@ fn typing_after_a_ribbon_tab_click_goes_into_a_child_windows_document() {
             frame(a, events);
         }
     };
-    click_and_type(&mut a, "References", " text");
+    click_and_type(&mut a, "Insert", " text");
     assert_eq!(text(&a), "Body text", "the typing after the tab click goes on in the body");
     click_and_type(&mut a, "Insert Footnote", "A note");
     let note = a.session.sel.focus.story;
