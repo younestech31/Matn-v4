@@ -202,10 +202,11 @@ pub(crate) fn style_sets(ui: &mut Ui, app: &mut WordApp) {
     let makers: Vec<Maker<'_>> = entries.iter().map(|(name, _)| Box::new(move || style_set_image(name, ppp, dark)) as Maker<'_>).collect();
     let items = image_items("set", &entries, &makers, ppp, revision);
     // Each tile is a small page (title, heading, paragraph) at the large thumbnail size, about as wide as high as the
-    // image `style_set_image` renders, so the title and heading read as they did in the old ribbon. All seven show at
-    // full width, so no buttons stand beside them, as in the old ribbon.
+    // image `style_set_image` renders, so the title and heading read as they did in the old ribbon. The gallery is four
+    // tiles wide and two high beside the styles it is a set of: all seven show, and Home stays roomy enough for the
+    // groups after it (the Design tab had the whole strip to itself; Home does not).
     let out = gallery_rows(ui, |ui| {
-        Gallery::new(tl!("Style Sets"), &items, None).tiles(7, 4).thumb(ThumbSize::Large).aspect(ThumbAspect::new(12, 11)).spare_buttons().show(ui)
+        Gallery::new(tl!("Style Sets"), &items, None).tiles(4, 2).thumb(ThumbSize::Large).aspect(ThumbAspect::new(12, 11)).spare_buttons().show(ui)
     });
     if let Some(name) = out.and_then(|out| out.picked) {
         let _ = app.run("design.styleSet", json!({"name": name}));

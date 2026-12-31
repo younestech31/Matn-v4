@@ -863,7 +863,9 @@ fn the_arabic_interface_is_mirrored_and_never_panics() {
     {
         let ctx = crate::test_harness::context();
         let mut app = fresh_app(&ctx);
-        let drawn = frame_at(&ctx, &mut app, 1600.0);
+        // Wide enough for Home's groups to be drawn whole: a narrower frame squeezes the Clipboard
+        // group to its Paste button, which is a layout question, not this audit's.
+        let drawn = frame_at(&ctx, &mut app, 1900.0);
         let x = |label: &str| {
             drawn.iter().find(|(t, _)| t == label).map(|(_, x)| *x).unwrap_or_else(|| {
                 panic!("{label} is not drawn; the frame draws {:?}", drawn.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>())
