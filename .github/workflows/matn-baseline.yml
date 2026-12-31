@@ -217,6 +217,17 @@ jobs:
           $code = $LASTEXITCODE
           $sw.Stop()
           $ms = [math]::Round($sw.Elapsed.TotalMinutes, 2)
+          # A test binary that fails to compile never prints a test result: say why here, since the
+          # reporter below only reads test failures.
+          if ($code -ne 0) {
+            $errs = @(Select-String -Path tests.log -Pattern '^(error(\[E[0-9]+\])?|\s+--> )' | Select-Object -First 20)
+            $i = 0
+            foreach ($line in $errs.Text) {
+              $i++
+              $msg = $line -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+              Write-Output ('::error title=matn-test-build-fail-{0}::{1}' -f $i, $msg)
+            }
+          }
           $ok = (Select-String -Path tests.log -Pattern '^test result: ok\.').Count
           $bad = (Select-String -Path tests.log -Pattern '^test result: FAILED\.').Count
           @{ test_minutes = $ms; binaries_ok = $ok; binaries_failed = $bad } |
