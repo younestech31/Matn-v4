@@ -3793,22 +3793,6 @@ fn closing_set_as_default_returns_to_the_dialog() {
     assert!(store.get().is_none());
 }
 
-/// The Design ribbon's Set as Default opens the question; nothing is saved until its OK.
-#[test]
-fn design_ribbon_set_as_default_asks_first() {
-    let (app, store) = app_with_template();
-    let mut h = app_harness(app);
-    h.state_mut().run("ui.tab", json!({"tab": "Design"})).unwrap();
-    crate::test_harness::frames(&mut h, 3);
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Set as Default").click();
-    // Frames as the app's driver runs them: the clicked command reaches the app through the input hook.
-    crate::test_harness::frames(&mut h, 3);
-    assert!(is_open(h.state(), "designSetDefault"), "the question opens");
-    assert!(store.get().is_none(), "and nothing is saved yet");
-    press(&mut h, "OK");
-    assert!(store.get().is_some(), "OK saves");
-}
-
 /// Design › Set as Default asks before saving; Cancel saves nothing and OK saves the theme.
 #[test]
 fn design_set_as_default_asks_first() {

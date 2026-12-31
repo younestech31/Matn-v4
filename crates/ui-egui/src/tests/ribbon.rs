@@ -129,7 +129,7 @@ fn going_to_file_and_back_keeps_the_tab() {
 fn ribbon_tab_click_does_not_follow_the_caret() {
     let mut a = typed();
     a.canvas.scroll_to_caret = false;
-    a.run("ui.tab", json!({"tab": "Design"})).unwrap();
+    a.run("ui.tab", json!({"tab": "Insert"})).unwrap();
     assert!(!a.canvas.scroll_to_caret, "switching tabs left the view alone");
     a.run("text.insert", json!({"text": "x"})).unwrap();
     assert!(a.canvas.scroll_to_caret, "typing still brings the caret into view");

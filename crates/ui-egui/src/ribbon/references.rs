@@ -9,7 +9,10 @@ use craft::ui::display::Divider;
 use craft::ui::layout_components::Stack;
 use craft::ui::menu::MenuItem;
 
-pub(super) fn references(row: &mut RibbonRow<'_>, app: &mut WordApp) {
+/// The two groups «مَتْن» keeps from the References tab, drawn at the end of Insert: a document is
+/// written with a table of contents and footnotes; the rest of the tab (Research, Citations &
+/// Bibliography, Captions, Index, Table of Authorities) goes with it.
+pub(super) fn toc_and_footnotes(row: &mut RibbonRow<'_>, _app: &mut WordApp) {
     row.group(RibbonGroup::new("Table of Contents", crate::tl!("Table of Contents"), IconId::new("toc").into()), |ui| {
         menu_button(
             ui,
@@ -68,117 +71,6 @@ pub(super) fn references(row: &mut RibbonRow<'_>, app: &mut WordApp) {
                 ("endnote", "Insert Endnote", "references.endnote"),
                 ("nextFootnote", "Next Footnote", "references.nextFootnote"),
                 ("showNotes", "Show Notes", "references.notes"),
-            ] {
-                Button::command(CommandRef::with_params(id, json!({}))).label(crate::tl!(label)).icon(crate::icons::spec(key)).show(ui);
-            }
-        });
-    });
-    row.group(RibbonGroup::new("Research", crate::tl!("Research"), IconId::new("researcher").into()), |ui| {
-        Button::command(CommandRef::with_params("references.researcher", json!({})))
-            .label(crate::tl!("Researcher"))
-            .icon(IconId::new("researcher"))
-            .arrangement(Arrangement::Stacked)
-            .show(ui);
-    });
-    row.group(RibbonGroup::new("Citations & Bibliography", crate::tl!("Citations & Bibliography"), crate::icons::spec("citation")), |ui| {
-        // The document's sources to cite, then a new one (Create Source, #402).
-        menu_button(
-            ui,
-            Button::new(crate::tl!("Insert\nCitation"))
-                .icon(crate::icons::spec("citation"))
-                .tooltip(crate::tl!("Insert Citation"))
-                .arrangement(Arrangement::Stacked),
-            crate::tl!("Insert Citation"),
-            Some("references.citation"),
-            |ui, _| {
-                for s in &app.session.doc.sources {
-                    let label = format!("{} — {}", s.author, s.title);
-                    MenuItem::command(CommandRef::with_params("references.citation", json!({"tag": s.tag}))).label(label).show(ui);
-                }
-                if !app.session.doc.sources.is_empty() {
-                    Divider::horizontal().show(ui);
-                }
-                MenuItem::command(CommandRef::with_params("ui.dialog", json!({"name": "createSource"})))
-                    .label(crate::tl!("Add New Source…"))
-                    .show(ui);
-            },
-        );
-        let current = app.session.bib_style.clone();
-        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
-            Button::command(CommandRef::with_params("references.sources", json!({})))
-                .label(crate::tl!("Manage Sources"))
-                .icon(IconId::new("sources"))
-                .show(ui);
-            // The button shows the style's name; the stored name stays the engine's identifier.
-            let shown = crate::tl!(&current);
-            let label = crate::i18n::fmt(crate::tl!("Style: {style}"), &[("style", shown)]);
-            menu_button(
-                ui,
-                Button::new(label).icon(crate::icons::spec("styles")).tooltip(crate::tl!("Citation Style")),
-                crate::tl!("Citation Style"),
-                Some("references.citationStyle"),
-                |ui, _| {
-                    for st in &wordcraft_engine::cmd::citations::STYLES {
-                        MenuItem::command(CommandRef::with_params("references.citationStyle", json!({"style": st.name})))
-                            .label(crate::tl!(st.name))
-                            .radio_mark(st.name == current)
-                            .show(ui);
-                    }
-                },
-            );
-            Button::command(CommandRef::with_params("references.bibliography", json!({})))
-                .label(crate::tl!("Bibliography"))
-                .icon(IconId::new("bibliography"))
-                .show(ui);
-        });
-    });
-    row.group(RibbonGroup::new("Captions", crate::tl!("Captions"), IconId::new("caption").into()), |ui| {
-        Button::command(CommandRef::with_params("references.caption", json!({})))
-            .label(crate::tl!("Insert\nCaption"))
-            .icon(IconId::new("caption"))
-            .arrangement(Arrangement::Stacked)
-            .show(ui);
-        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
-            for (key, label, tip, id) in [
-                ("tableOfFigures", "Insert Table of Figures", "Insert Table of Figures", "references.tableOfFigures"),
-                (
-                    "update",
-                    "Update Generated Lists",
-                    "Refreshes generated caption lists for Figures, Tables, and Equations, plus the Bibliography, Index, and Table of Authorities. Heading-based Tables of Contents are updated separately.",
-                    "references.updateFigures",
-                ),
-                ("crossRef", "Cross-reference", "Cross-reference", "insert.crossReference"),
-            ] {
-                Button::command(CommandRef::with_params(id, json!({})))
-                    .label(crate::tl!(label))
-                    .icon(crate::icons::spec(key))
-                    .tooltip(crate::tl!(tip))
-                    .show(ui);
-            }
-        });
-    });
-    row.group(RibbonGroup::new("Index", crate::tl!("Index"), crate::icons::spec("index")), |ui| {
-        Button::command(CommandRef::with_params("references.markEntry", json!({})))
-            .label(crate::tl!("Mark\nEntry"))
-            .icon(crate::icons::spec("markEntry"))
-            .arrangement(Arrangement::Stacked)
-            .show(ui);
-        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
-            for (key, label, id) in [("index", "Insert Index", "references.index"), ("update", "Update Index", "references.updateIndex")] {
-                Button::command(CommandRef::with_params(id, json!({}))).label(crate::tl!(label)).icon(crate::icons::spec(key)).show(ui);
-            }
-        });
-    });
-    row.group(RibbonGroup::new("Table of Authorities", crate::tl!("Table of Authorities"), crate::icons::spec("tableOfAuthorities")), |ui| {
-        Button::command(CommandRef::with_params("references.markCitation", json!({})))
-            .label(crate::tl!("Mark\nCitation"))
-            .icon(crate::icons::spec("markCitation"))
-            .arrangement(Arrangement::Stacked)
-            .show(ui);
-        Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
-            for (key, label, id) in [
-                ("tableOfAuthorities", "Insert Table of Authorities", "references.tableOfAuthorities"),
-                ("update", "Update Table", "references.updateAuthorities"),
             ] {
                 Button::command(CommandRef::with_params(id, json!({}))).label(crate::tl!(label)).icon(crate::icons::spec(key)).show(ui);
             }

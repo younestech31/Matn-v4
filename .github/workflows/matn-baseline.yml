@@ -129,8 +129,23 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $sw = [Diagnostics.Stopwatch]::StartNew()
-          cargo build --release -p wordcraft
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The job log is behind blob storage this account can't read, so a build failure has to
+          # reach the one channel that works: the check run's annotations. Keep the output, print
+          # its tail, and annotate the last lines as errors before failing.
+          $log = Join-Path $env:RUNNER_TEMP 'matn-build.log'
+          cargo build --release -p wordcraft *> $log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $tail = @(Get-Content -LiteralPath $log -Tail 40)
+            $tail | ForEach-Object { Write-Output $_ }
+            $i = 0
+            foreach ($line in $tail) {
+              $i++
+              $msg = $line -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+              Write-Output ('::error title=matn-build-fail-{0}::{1}' -f $i, $msg)
+            }
+            exit $code
+          }
           $sw.Stop()
           $exe = Get-Item 'target/release/wordcraft.exe'
           $pkgs = (Select-String -Path Cargo.lock -Pattern '^\[\[package\]\]').Count

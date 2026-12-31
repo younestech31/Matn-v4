@@ -1446,26 +1446,7 @@ fn ribbon_reruns_for_non_rev_state() {
     assert_eq!(h.state().session.rev(), rev);
     assert_eq!(draw_toggled(&h), Some(Toggled::False), "Draw Table button must clear after Escape");
 
-    // 2. bib_style and doc.sources on References tab at the same rev.
-    h.state_mut().run("ui.tab", json!({"tab": "References"})).unwrap();
-    crate::test_harness::frames(&mut h, 2);
-    assert!(h.query_by_label("Style: APA").is_some(), "expected initial APA style button");
-    let rb_bib = h.state().ribbon_slot_version().unwrap();
-    h.state_mut().session.bib_style = "MLA".into();
-    assert_ne!(h.state().ribbon_slot_version(), Some(rb_bib));
-    crate::test_harness::frames(&mut h, 2);
-    assert!(h.query_by_label("Style: MLA").is_some(), "ribbon must rerun to show Style: MLA");
-
-    let rb_src = h.state().ribbon_slot_version().unwrap();
-    h.state_mut().session.doc.sources.push(wordcraft_doc::Source {
-        tag: "S1".into(),
-        author: "Doe".into(),
-        title: "Book".into(),
-        ..Default::default()
-    });
-    assert_ne!(h.state().ribbon_slot_version(), Some(rb_src));
-
-    // 3. session.merge on Mailings tab at the same rev.
+    // 2. session.merge on Mailings tab at the same rev.
     h.state_mut().run("ui.tab", json!({"tab": "Mailings"})).unwrap();
     crate::test_harness::frames(&mut h, 2);
     let rb_merge = h.state().ribbon_slot_version().unwrap();
@@ -1476,7 +1457,7 @@ fn ribbon_reruns_for_non_rev_state() {
     let record_val = h.get_by_role_and_label(Role::SpinButton, "Record").accesskit_node().numeric_value();
     assert_eq!(record_val, Some(2.0), "Mailings tab must rerun to show updated record number");
 
-    // 4. session.units(), canvas.link_from, ui.nav_tab, and remembered split-button colours at the same rev.
+    // 3. session.units(), canvas.link_from, ui.nav_tab, and remembered split-button colours at the same rev.
     let rb_units = h.state().ribbon_slot_version().unwrap();
     h.state_mut().session.prefs.units = Some(wordcraft_geom::Unit::Centimeters);
     assert_ne!(h.state().ribbon_slot_version(), Some(rb_units));

@@ -874,6 +874,10 @@ pub(super) fn home(row: &mut RibbonRow<'_>, app: &mut WordApp) {
     row.group(ribbon_group("styles", "Styles", "styles", Some("styles.pane")), |ui| {
         super::galleries::styles(ui, app, st.get("style").and_then(Value::as_str));
     });
+    // Design's one kept group: the Style Sets gallery, beside the styles it is a set of.
+    row.group(ribbon_group("styleSets", "Style Sets", "styles", None), |ui| {
+        super::galleries::style_sets(ui, app);
+    });
     row.group(ribbon_group("editing", "Editing", "find", None), |ui| {
         Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
             let face = Button::new(tl!("Find").to_string()).icon(IconId::new("find")).tooltip(tl!("Find").to_string());

@@ -18,7 +18,6 @@ mod arrange;
 mod charts;
 pub(crate) mod common;
 mod context_menu;
-mod design;
 mod draw;
 mod galleries;
 mod home;
@@ -40,7 +39,6 @@ use charts::{chart_design, smart_art_design};
 use common::custom_groups;
 pub(crate) use common::weight_menu;
 pub(crate) use context_menu::command_menu;
-use design::design;
 use draw::draw;
 use home::home;
 use insert::insert;
@@ -57,7 +55,7 @@ pub(crate) use language::{display_name, language_list, language_name, same_langu
 use layout::layout;
 use mailings::mailings;
 use picture::picture_format;
-use references::{references, zotero};
+use references::zotero;
 use review::{developer, review};
 use shape::shape_format;
 use table::{table_design, table_layout};
@@ -250,9 +248,7 @@ fn tab_body(row: &mut RibbonRow<'_>, app: &mut WordApp, tab: &str) {
         "Home" => home(row, app),
         "Insert" => insert(row, app),
         "Draw" => draw(row, app),
-        "Design" => design(row, app),
         "Layout" => layout(row, app),
-        "References" => references(row, app),
         "Mailings" => mailings(row, app),
         "Review" => review(row, app),
         "View" => view(row, app),

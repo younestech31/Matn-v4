@@ -306,6 +306,9 @@ pub(super) fn insert(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             },
         );
     });
+    // References' two kept groups (Table of Contents, Footnotes) live here: «مَتْن» shows seven tabs,
+    // and these are the ones a document is written with.
+    super::references::toc_and_footnotes(row, app);
 }
 
 /// The characters the grid offers after the recent ones, with their Unicode names (UnicodeData.txt). No Unicode-names
