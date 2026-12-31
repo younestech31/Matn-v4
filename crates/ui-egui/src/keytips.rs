@@ -90,8 +90,8 @@ fn with_menu_commands(ctx: &egui::Context, recorded: Arc<Recorded>) -> Arc<Recor
 }
 
 /// Word's tab letters, as Word for Windows shows them after Alt (File F, Design G, References S,
-/// Review R, View W, Help Y). File opens the Backstage.
-const TAB_LETTERS: [(&str, &str); 11] = [
+/// Review R, View W). File opens the Backstage.
+const TAB_LETTERS: [(&str, &str); 10] = [
     ("File", "F"),
     ("Home", "H"),
     ("Insert", "N"),
@@ -102,7 +102,6 @@ const TAB_LETTERS: [(&str, &str); 11] = [
     ("Mailings", "M"),
     ("Review", "R"),
     ("View", "W"),
-    ("Help", "Y"),
 ];
 
 /// Word's contextual table tabs take two letters (Alt, J, T and Alt, J, L), shown in a table.
@@ -425,7 +424,6 @@ fn controls(tab: &str) -> Vec<Control> {
             c("Full Screen", "view.fullScreen"),
             c("Macros", "tools.macros"),
         ],
-        "Help" => vec![d("Help", "about"), c("Community Discord", "ui.discord"), d("Commands", "commands")],
         "Table Design" => {
             vec![m("Shading", "table.shading"), m("Borders", "table.borders"), c("Border Painter", "table.borderPainter")]
         }

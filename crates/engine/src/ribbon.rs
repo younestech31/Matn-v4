@@ -15,8 +15,8 @@ use crate::Registry;
 
 /// The ribbon's tabs in their default order. `File` opens Backstage: it is always first and
 /// isn't part of the customizable list.
-pub const TABS: [&str; 13] =
-    ["File", "Home", "Insert", "Draw", "Design", "Layout", "References", "Mailings", "Review", "View", "Developer", "Citations", "Help"];
+pub const TABS: [&str; 12] =
+    ["File", "Home", "Insert", "Draw", "Design", "Layout", "References", "Mailings", "Review", "View", "Developer", "Citations"];
 /// Tabs «مَتْن» hides from the strip in this build, on the way to the seven the ribbon keeps
 /// (ملف، الرئيسية، إدراج، تخطيط، مراسلات، مراجعة، عرض). Hiding is one step and deleting is the
 /// next: the tab, its groups and their commands stay in [`TABS`] and in the registry, so saved
@@ -24,9 +24,9 @@ pub const TABS: [&str; 13] =
 /// the keyboard, the command search and the automation interface.
 ///
 /// Draw and Developer are here first because no test draws their contents, so hiding them cannot
-/// hide a behaviour a surviving test measures. Design, References, Citations and Help follow once
-/// the groups «مَتْن» keeps have a place on a shown tab (Design › Style Sets and Styles, References
-/// › Table of Contents and Update Table) and the rest are deleted with their features.
+/// hide a behaviour a surviving test measures. Design and References follow once the groups «مَتْن»
+/// keeps have a place on a shown tab (Design › Style Sets and Styles, References › Table of Contents
+/// and Update Table). Citations is deleted with its feature.
 pub const HIDDEN_TABS: [&str; 2] = ["Draw", "Developer"];
 
 /// Tabs that come up with the selection; custom tabs can't take their names.

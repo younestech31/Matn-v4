@@ -154,16 +154,17 @@ fn a_ribbon_tab_pressed_by_a_screen_reader_keeps_the_focus() {
 #[test]
 fn a_ribbon_tab_picked_from_more_tabs_has_the_focus_unless_it_was_clicked() {
     use egui::accesskit::Role;
-    // Home is the open tab, so its row is a checked one.
-    let (help, home) = ((Role::MenuItem, "Help"), (Role::MenuItemCheckBox, "Home"));
-    for (how, (row, tab)) in [("screen reader", help), ("screen reader", home), ("keys", help), ("pointer", help)] {
+    // Home is the open tab, so its row is a checked one; Citations is the strip's last tab in this
+    // build, so it is the menu's last row.
+    let (last, home) = ((Role::MenuItem, "Citations"), (Role::MenuItemCheckBox, "Home"));
+    for (how, (row, tab)) in [("screen reader", last), ("screen reader", home), ("keys", last), ("pointer", last)] {
         let mut h = crate::test_harness::builder().with_size(egui::vec2(760.0, 700.0)).build_eframe(|_| typed());
         h.run_steps(4);
-        assert!(h.query_by_role_and_label(Role::Tab, "Help").is_none(), "the strip has no room for Help");
+        assert!(h.query_by_role_and_label(Role::Tab, "Citations").is_none(), "the strip has no room for Citations");
         if how == "keys" {
             h.get_by_role_and_label(Role::Tab, "Home").focus();
             h.run_steps(3);
-            // Alt+Down on the strip opens the menu, and Help is its last row.
+            // Alt+Down on the strip opens the menu, and Citations is its last row.
             h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::ArrowDown);
             h.run_steps(3);
             h.key_press(egui::Key::End);

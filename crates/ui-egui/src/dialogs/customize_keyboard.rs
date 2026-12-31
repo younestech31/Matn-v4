@@ -88,7 +88,6 @@ const TAB_FILTERS: [fn(&CommandDef) -> bool; TABS.len()] = [
     in_tab::<9>,
     in_tab::<10>,
     in_tab::<11>,
-    in_tab::<12>,
 ];
 
 /// Categories as Word lists them: the ribbon tabs (not the framework's menu and panel ids), the contextual tabs, the
@@ -319,9 +318,13 @@ mod tests {
         let areas = super::areas();
         let listing = |def: &CommandDef| areas.iter().filter(|a| (a.rows)(def)).map(|a| a.id).collect::<Vec<_>>();
         assert_eq!(listing(&on(&["Home", "Font"])), ["Home", "All Commands"]);
-        assert_eq!(listing(&on(&["Help", "Support"])), ["Help", "All Commands"], "every ribbon tab has its entry");
+        assert_eq!(listing(&on(&["View", "Window"])), ["View", "All Commands"]);
         assert_eq!(listing(&on(&["Table Design", "Styles"])), ["Contextual Tabs", "All Commands"]);
         assert_eq!(listing(&on(&[])), ["Other", "All Commands"]);
+        // One Categories row per entry of `TABS`: a tab added or removed without its filter fails here.
+        for name in TABS {
+            assert_eq!(listing(&on(&[name, "Group"])), [name, "All Commands"], "every ribbon tab has its entry");
+        }
         // Explicit paths still take precedence for linked commands, and unrelated pathless
         // commands never inherit a location from the edit set.
         let copy = CommandDef::new(CommandRef::new("edit.copy"), "Copy", Scope::app()).with_path(vec!["Insert".into()]);
