@@ -64,7 +64,9 @@ fn no_keytips_behind_the_browser() {
     crate::test_harness::frames(&mut h, 2);
 
     let keytip_badges = |h: &egui_kittest::Harness<'_, WordApp>| -> Vec<String> {
-        const TAB_BADGES: [&str; 11] = ["F", "H", "N", "D", "G", "P", "S", "M", "R", "W", "Y"];
+        // The letters the shown tabs take (Draw and Developer are hidden, and Design, References and
+        // Help are gone), so a badge on any of these is a tab badge.
+        const TAB_BADGES: [&str; 7] = ["F", "H", "N", "P", "M", "R", "W"];
         h.output()
             .shapes
             .iter()

@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use super::WordApp;
 
-pub const TABS: [&str; 13] = wordcraft_engine::ribbon::TABS;
+/// The engine's tabs, re-exported: one list, so its length can't drift from `TABS` there.
+pub use wordcraft_engine::ribbon::TABS;
 
 /// True when the caret/selection touches a picture (#147).
 pub fn has_picture_selected(s: &wordcraft_engine::Session) -> bool {
