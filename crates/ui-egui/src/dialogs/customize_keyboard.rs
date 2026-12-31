@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(listing(&on(&["Table Design", "Styles"])), ["Contextual Tabs", "All Commands"]);
         assert_eq!(listing(&on(&[])), ["Other", "All Commands"]);
         // One Categories row per entry of `TABS`: a tab added or removed without its filter fails here.
-        for name in TABS {
+        for name in wordcraft_engine::ribbon::TABS {
             assert_eq!(listing(&on(&[name, "Group"])), [name, "All Commands"], "every ribbon tab has its entry");
         }
         // Explicit paths still take precedence for linked commands, and unrelated pathless
