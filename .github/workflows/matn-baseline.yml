@@ -127,25 +127,31 @@ jobs:
       - name: Build release binary (timed)
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
+          # Continue, not Stop: with Stop a native command's stderr (cargo's own "Compiling …"
+          # lines) ends the step mid-build and the log stops where the failure is not.
+          $ErrorActionPreference = 'Continue'
           $sw = [Diagnostics.Stopwatch]::StartNew()
+          $free_before = [math]::Round((Get-PSDrive C).Free / 1GB, 2)
           # The job log is behind blob storage this account can't read, so a build failure has to
-          # reach the one channel that works: the check run's annotations. Keep the output, print
-          # its tail, and annotate the last lines as errors before failing.
+          # reach the one channel that works: the check run's annotations. Keep the whole log, show
+          # its error lines and its tail, and say how much disk was left when it died.
           $log = Join-Path $env:RUNNER_TEMP 'matn-build.log'
-          cargo build --release -p wordcraft *> $log
+          cargo build --release -p wordcraft 2>&1 | Tee-Object -FilePath $log
           $code = $LASTEXITCODE
+          $free_after = [math]::Round((Get-PSDrive C).Free / 1GB, 2)
+          Write-Host "::notice title=matn-build-disk::free_before_gb=$free_before free_after_gb=$free_after exit=$code"
           if ($code -ne 0) {
-            $tail = @(Get-Content -LiteralPath $log -Tail 40)
-            $tail | ForEach-Object { Write-Output $_ }
+            $errors = @(Select-String -LiteralPath $log -Pattern '^(error(\[E[0-9]+\])?|\s+--> |error:)' | Select-Object -First 20)
+            $tail = @(Get-Content -LiteralPath $log -Tail 15)
             $i = 0
-            foreach ($line in $tail) {
+            foreach ($line in ($errors.Text + $tail)) {
               $i++
               $msg = $line -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
               Write-Output ('::error title=matn-build-fail-{0}::{1}' -f $i, $msg)
             }
             exit $code
           }
+          $ErrorActionPreference = 'Stop'
           $sw.Stop()
           $exe = Get-Item 'target/release/wordcraft.exe'
           $pkgs = (Select-String -Path Cargo.lock -Pattern '^\[\[package\]\]').Count
@@ -337,28 +343,6 @@ jobs:
         shell: pwsh
         run: Set-Content -Path tests.log -Value ''
 
-      # observation contract test: runs generate.py, which itself builds the recognizer with cargo
-      - name: 'wordcraft-validate :: observation_contracts_are_current'
-        continue-on-error: true
-        timeout-minutes: 15
-        shell: pwsh
-        run: |
-          # الفشل مقصود: الغرض قراءة نصه. المهلة تمنع تعليقًا واحدًا من حجب البقية.
-          "=== wordcraft-validate :: observation_contracts_are_current ===" | Out-File -FilePath tests.log -Append -Encoding utf8
-          cargo test -p wordcraft-validate --no-fail-fast -- observation_contracts_are_current 2>&1 | Tee-Object -FilePath tests.log -Append
-          exit 0
-
-      # folder settings test: panics inside epaint's font lookup
-      - name: 'wordcraft-ui-egui :: options::tests::folder_settings_have_apply_and_clear'
-        continue-on-error: true
-        timeout-minutes: 15
-        shell: pwsh
-        run: |
-          # الفشل مقصود: الغرض قراءة نصه. المهلة تمنع تعليقًا واحدًا من حجب البقية.
-          "=== wordcraft-ui-egui :: options::tests::folder_settings_have_apply_and_clear ===" | Out-File -FilePath tests.log -Append -Encoding utf8
-          cargo test -p wordcraft-ui-egui --no-fail-fast -- options::tests::folder_settings_have_apply_and_clear 2>&1 | Tee-Object -FilePath tests.log -Append
-          exit 0
-
       # remote backend tests: loopback TCP and a token file
       - name: 'wordcraft-mcp :: backend::remote::tests'
         continue-on-error: true
@@ -370,16 +354,6 @@ jobs:
           cargo test -p wordcraft-mcp --no-fail-fast -- backend::remote::tests 2>&1 | Tee-Object -FilePath tests.log -Append
           exit 0
 
-      # bidi layout test: asserts page numbers
-      - name: 'wordcraft-engine :: an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page'
-        continue-on-error: true
-        timeout-minutes: 15
-        shell: pwsh
-        run: |
-          # الفشل مقصود: الغرض قراءة نصه. المهلة تمنع تعليقًا واحدًا من حجب البقية.
-          "=== wordcraft-engine :: an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page ===" | Out-File -FilePath tests.log -Append -Encoding utf8
-          cargo test -p wordcraft-engine --no-fail-fast -- an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page 2>&1 | Tee-Object -FilePath tests.log -Append
-          exit 0
       - name: Report failing tests as annotations
         if: always()
         run: python "$env:RUNNER_TEMP\test_failures.py" tests.log
